@@ -8,11 +8,11 @@
 
 namespace darkcreatures {
 
-constexpr int NT = 4; // tangent slots: 0 index, 1 feedback, 2 cutoff, 3 resonance
+constexpr int NT = 5; // tangent slots: 0 index, 1 feedback, 2 cutoff, 3 resonance, 4 osc blend
 
 struct Dual {
     float v = 0.0f;
-    float d[NT] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float d[NT] = {};
 
     Dual() = default;
     Dual(float value) : v(value) {}

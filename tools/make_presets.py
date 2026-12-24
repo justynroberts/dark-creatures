@@ -156,6 +156,26 @@ PATCHES = [
     P("Far Shore", "Soundscapes", body=0.3, tReso=1.4, tCutoff=0.3, oscMix=1.0, cutoff=1800, reso=0.75, ampA=8, ampS=0.9,
       ampR=25, lfoRate=0.025, lfoCutoff=0.7, roamAmt=1.0, roamRate=0.035, reverbSize=1.0, reverbMix=0.65, reverbShimmer=0.45,
       delayTime=1400, delayFeedback=0.7, delayMix=0.35, wobbleDepth=0.6, noiseHiss=0.2, noiseCrackle=0.0, **fx(delay=1, noise=1)),
+
+    # ------------------------------------------------------------------ tangents (built around the newer tangent controls)
+    P("Bloom Field", "Tangents", oscMix=0.2, fmRatio=2.0, fmIndex=0.9, envIndex=1.5, modD=0.3, cutoff=2400, ampA=0.004, ampD=0.9,
+      ampS=0.0, ampR=0.8, tCutoff=0.3, reverbSize=0.85, reverbMix=0.6, reverbTan=1.4, reverbShimmer=0.2),
+    P("Gated Cathedral", "Tangents", oscMix=0.8, cutoff=1600, reso=0.3, envCutoff=0.4, modD=0.3, ampD=0.6, ampS=0.3, ampR=0.3,
+      tCutoff=0.4, reverbSize=0.8, reverbMix=0.6, reverbTan=-1.2, driveAmt=0.3),
+    P("Crossover Keys", "Tangents", oscMix=0.1, fmIndex=1.4, envIndex=1.8, modD=0.5, cutoff=2600, ampD=1.5, ampS=0.2,
+      ampR=0.5, driveAmt=0.5, driveTone=0.7, driveTan=1.2, tCutoff=0.3),
+    P("Warped Glass", "Tangents", oscMix=0.0, fmRatio=3.5, fmIndex=1.0, envIndex=1.5, modD=0.6, cutoff=6000, ampD=2.2,
+      ampS=0.1, ampR=1.4, wobbleDepth=0.6, wobbleRate=0.5, wobbleTan=1.3, tIndex=0.4, tCutoff=0.2, reverbMix=0.35, reverbSize=0.75),
+    P("Blend Ghost", "Tangents", body=0.0, tBlend=1.5, tCutoff=0.3, oscMix=0.5, fmRatio=2.0, fmIndex=1.5, cutoff=2200, reso=0.4,
+      ampA=0.3, ampS=0.9, ampR=1.5, roamAmt=0.6, roamRate=0.1, reverbMix=0.4, reverbSize=0.8, **fx(chorus=1)),
+    P("Eight Tangents", "Tangents", body=0.3, tIndex=0.5, tFeedback=0.4, tCutoff=0.6, tReso=0.4, tBlend=0.5, oscMix=0.5,
+      fmRatio=1.5, fmIndex=1.6, fmFeedback=0.5, cutoff=1500, reso=0.5, ampA=0.6, ampS=0.9, ampR=2.0, roamAmt=1.0, roamRate=0.12,
+      driveAmt=0.35, driveTan=0.6, wobbleDepth=0.5, wobbleTan=0.6, reverbSize=0.9, reverbMix=0.5, reverbTan=0.8),
+    P("Tape Halo", "Tangents", oscMix=0.7, cutoff=900, reso=0.3, ampA=2.5, ampS=0.9, ampR=8.0, tCutoff=0.6, wobbleDepth=0.7,
+      wobbleRate=0.3, wobbleFlutter=0.5, wobbleTan=1.0, reverbSize=0.95, reverbMix=0.6, reverbTan=1.0, reverbShimmer=0.5,
+      roamAmt=0.6, roamRate=0.06, toneLow=220),
+    P("Undertow", "Tangents", oscMix=0.6, tBlend=0.6, cutoff=380, reso=0.45, envCutoff=0.5, modD=0.2, modS=0.0, ampD=0.5,
+      ampS=0.6, ampR=0.15, driveAmt=0.55, driveTan=-0.8, tCutoff=0.3, width=0.5, **fx(reverb=0)),
 ]
 
 def param_ids():

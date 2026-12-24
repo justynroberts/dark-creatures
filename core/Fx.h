@@ -24,6 +24,17 @@ public:
         const float c1 = 0.5f * (c - a), c2 = a - 2.5f * b + 2.0f * c - 0.5f * d, c3 = 0.5f * (d - a) + 1.5f * (b - c);
         return ((c3 * t + c2) * t + c1) * t + b;
     }
+    // Derivative of read() with respect to the delay, in signal units per sample of delay.
+    float slope(float delay) const {
+        const float pos = (float)w - 1.0f - delay;
+        const float fl = std::floor(pos);
+        const float t = pos - fl;
+        const int i = (int)fl;
+        const float a = buf[(size_t)((i - 1) & mask)], b = buf[(size_t)(i & mask)];
+        const float c = buf[(size_t)((i + 1) & mask)], d = buf[(size_t)((i + 2) & mask)];
+        const float c1 = 0.5f * (c - a), c2 = a - 2.5f * b + 2.0f * c - 0.5f * d, c3 = 0.5f * (d - a) + 1.5f * (b - c);
+        return -((3.0f * c3 * t + 2.0f * c2) * t + c1);
+    }
     float tap(int delay) const { return buf[(size_t)((w - 1 - delay) & mask)]; }
 private:
     std::vector<float> buf; int mask = 0, w = 0;
@@ -45,13 +56,19 @@ struct Svf { // zero-delay-feedback state variable filter, 12 dB/oct
     float band(float x) { float l, b, h; step(x, l, b, h); return b; }
 };
 
+// Feedback comb that also carries its own derivative with respect to the feedback amount.
+// That derivative is the part of the tail that a longer reverb would add: late energy with no attack.
 struct Comb {
-    std::vector<float> buf; int i = 0; float store = 0;
-    void prepare(int n) { buf.assign((size_t)std::max(1, n), 0.0f); i = 0; store = 0; }
-    float process(float x, float fb, float damp) {
+    std::vector<float> buf, tbuf; int i = 0; float store = 0, tstore = 0;
+    void prepare(int n) { buf.assign((size_t)std::max(1, n), 0.0f); tbuf = buf; i = 0; store = tstore = 0; }
+    // gate = 0 stops new energy entering the tangent (used while the reverb is frozen and lossless)
+    float process(float x, float fb, float damp, float gate, float& tangent) {
         const float y = buf[(size_t)i];
+        tangent = tbuf[(size_t)i];
         store = y * (1.0f - damp) + store * damp + 1.0e-20f;
+        tstore = tangent * (1.0f - damp) + tstore * damp + 1.0e-20f;
         buf[(size_t)i] = x + store * fb;
+        tbuf[(size_t)i] = tstore * fb + store * gate;
         if (++i >= (int)buf.size()) i = 0;
         return y;
     }
@@ -69,6 +86,9 @@ struct Allpass {
 
 struct Transport { double bpm = 120.0; double ppq = 0.0; bool playing = false; };
 
+// Gains that put each effect tangent near the level of the effect itself at a knob setting of 1.
+inline constexpr float kDriveTanScale = 2.0f, kWobbleTanScale = 0.2f, kReverbTanScale = 2.0f;
+
 class FxChain {
 public:
     void prepare(double sampleRate) {
@@ -80,7 +100,8 @@ public:
             static const int apT[4] = {556, 441, 341, 225};
             const float scale = sr / 44100.0f;
             for (int i = 0; i < 8; ++i) comb[c][i].prepare((int)((float)(combT[i] + 23 * c) * scale));
-            for (int i = 0; i < 4; ++i) rap[c][i].prepare((int)((float)(apT[i] + 23 * c) * scale));
+            for (int i = 0; i < 4; ++i) { rap[c][i].prepare((int)((float)(apT[i] + 23 * c) * scale)); rapT[c][i].prepare((int)((float)(apT[i] + 23 * c) * scale)); }
+            driveTanLp[c] = 0; wobTanLp[c] = 0;
             driveLp[c] = 0; held[c] = 0; dlyLp[c] = 0;
             for (int i = 0; i < 4; ++i) { phX[c][i] = 0; phY[c][i] = 0; }
             lowCut[c] = Svf(); highCut[c] = Svf(); crk[c] = Svf(); hissLp[c] = 0;
@@ -115,10 +136,15 @@ private:
             const float mixAmt = s[pDriveOn], gain = 1.0f + s[pDriveAmt] * s[pDriveAmt] * 30.0f;
             const float comp = 0.3f / std::tanh(0.3f * gain);
             const float a = 1.0f - std::exp(-kTwoPi * expMap(s[pDriveTone], 700.0f, 18000.0f) / sr);
+            // Drive tangent: derivative of the driven signal per unit of log-gain. It is what more drive would add.
+            const float th = std::tanh(0.3f * gain), dcomp = -0.09f * (1.0f - th * th) / (th * th);
+            const float tanAmt = s[pDriveTan] * kDriveTanScale;
             for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i) {
                 const float x = ch[c][i];
-                driveLp[c] += a * (std::tanh(x * gain) * comp - driveLp[c]) + 1.0e-20f;
-                ch[c][i] = x + mixAmt * (driveLp[c] - x);
+                const float sat = std::tanh(x * gain);
+                driveLp[c] += a * (sat * comp - driveLp[c]) + 1.0e-20f;
+                driveTanLp[c] += a * (gain * (x * (1.0f - sat * sat) * comp + sat * dcomp) - driveTanLp[c]) + 1.0e-20f;
+                ch[c][i] = x + mixAmt * (driveLp[c] + tanAmt * driveTanLp[c] - x);
             }
         }
 
@@ -149,6 +175,8 @@ private:
         if (on(pWobbleOn)) {
             const float mixAmt = s[pWobbleOn], depth = s[pWobbleDepth], fl = s[pWobbleFlutter];
             const float ms = 0.001f * sr, wowInc = s[pWobbleRate] / sr;
+            // Wobble tangent: derivative of the wobbled signal with respect to DEPTH (the motion without the pitch drift).
+            const float tanAmt = s[pWobbleTan] * kWobbleTanScale, tanA = 1.0f - std::exp(-kTwoPi * 6000.0f / sr);
             for (int i = 0; i < n; ++i) {
                 wowPh += wowInc; if (wowPh >= 1.0f) wowPh -= 1.0f;
                 flutPh1 += 7.3f / sr; if (flutPh1 >= 1.0f) flutPh1 -= 1.0f;
@@ -157,10 +185,12 @@ private:
                 wowRnd += (wowRndT * 30.0f - wowRnd) * (6.0f / sr);
                 const float flutter = fl * (0.22f * std::sin(kTwoPi * flutPh1) + 0.1f * std::sin(kTwoPi * flutPh2));
                 for (int c = 0; c < 2; ++c) {
-                    const float wow = depth * (2.6f * std::sin(kTwoPi * wowPh + 0.35f * (float)c) + 0.9f * std::max(-1.0f, std::min(1.0f, wowRnd)));
+                    const float shape = 2.6f * std::sin(kTwoPi * wowPh + 0.35f * (float)c) + 0.9f * std::max(-1.0f, std::min(1.0f, wowRnd));
+                    const float wow = depth * shape, d = (8.0f + wow + flutter) * ms;
                     const float x = ch[c][i];
                     wob[c].write(x);
-                    ch[c][i] = x + mixAmt * (wob[c].read((8.0f + wow + flutter) * ms) - x);
+                    wobTanLp[c] += tanA * (wob[c].slope(d) * shape * ms - wobTanLp[c]) + 1.0e-20f;
+                    ch[c][i] = x + mixAmt * (wob[c].read(d) + tanAmt * wobTanLp[c] - x);
                 }
             }
         }
@@ -224,6 +254,8 @@ private:
             const float inGain = 1.0f - frozen;
             // a longer tail stores more energy: trim the wet level so turning SIZE up does not also turn the volume up
             const float wetGain = 3.0f * std::sqrt(1.0f - fbOpen * fbOpen) / 0.52f;
+            // Size tangent: scaled by the loop's loss so it reads as "per relative change in tail length".
+            const float tanAmt = s[pReverbTan] * kReverbTanScale * (1.0f - fbOpen);
             // Shimmer: the tail is pitched up an octave and fed back in. The gain tracks the reverb's own gain
             // (which grows with size) so the loop stays below unity everywhere.
             const float shim = s[pReverbShimmer] * 0.3f * std::sqrt(1.0f - fbOpen * fbOpen);
@@ -233,10 +265,10 @@ private:
                 const float in = ((L[i] + R[i]) * 0.015f + shimFb) * inGain;
                 float wet = 0.0f;
                 for (int c = 0; c < 2; ++c) {
-                    float acc = 0.0f;
-                    for (int k = 0; k < 8; ++k) acc += comb[c][k].process(in, fb, damp);
-                    for (int k = 0; k < 4; ++k) acc = rap[c][k].process(acc);
-                    ch[c][i] = ch[c][i] * (1.0f - 0.35f * mixAmt) + wetGain * mixAmt * acc;
+                    float acc = 0.0f, tacc = 0.0f, tn = 0.0f;
+                    for (int k = 0; k < 8; ++k) { acc += comb[c][k].process(in, fb, damp, inGain, tn); tacc += tn; }
+                    for (int k = 0; k < 4; ++k) { acc = rap[c][k].process(acc); tacc = rapT[c][k].process(tacc); }
+                    ch[c][i] = ch[c][i] * (1.0f - 0.35f * mixAmt) + wetGain * mixAmt * (acc + tanAmt * tacc);
                     wet += 0.5f * acc;
                 }
                 // octave-up shifter: two read heads sweeping a short delay, crossfaded with Hann windows
@@ -303,7 +335,8 @@ private:
     float wowPh = 0, flutPh1 = 0, flutPh2 = 0, wowRnd = 0, wowRndT = 0, choPh = 0, phPh = 0;
     float phX[2][4] = {}, phY[2][4] = {};
     float dlyLp[2] = {}, delaySm = 0, hissLp[2] = {};
-    Comb comb[2][8]; Allpass rap[2][4];
+    Comb comb[2][8]; Allpass rap[2][4], rapT[2][4];
+    float driveTanLp[2] = {}, wobTanLp[2] = {};
     DelayLine shift; Svf shimHp, shimLp; float shimFb = 0, shimPhase = 0;
     double pumpPh = 0; float pumpGain = 1;
 };

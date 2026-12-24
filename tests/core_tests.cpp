@@ -27,7 +27,7 @@ int failures = 0;
 // 1. Each tangent stream must equal the finite-difference derivative of the body.
 static void testTangents() {
     const int n = 24000; const float lvl = 0.03f; // small level keeps the soft clipper linear
-    const char* names[NT] = {"index", "feedback", "cutoff", "resonance"};
+    const char* names[NT] = {"index", "feedback", "cutoff", "resonance", "blend"};
     for (int note : {40, 57, 72}) for (int j = 0; j < NT; ++j) {
         float p[P_COUNT]; defaults(p);
         p[pDrift] = 0; p[pBody] = lvl; p[pTCutoff] = 0; p[pOscMix] = 0.4f; p[pFmFeedback] = 0.6f; p[pReso] = 0.6f;
@@ -37,6 +37,7 @@ static void testTangents() {
         if (j == 1) q[pFmFeedback] += eps;
         if (j == 2) q[pCutoff] *= std::exp(eps);
         if (j == 3) { const float k = 2.0f - 1.95f * p[pReso]; q[pReso] = (2.0f - k * std::exp(-eps)) / 1.95f; }
+        if (j == 4) q[pOscMix] += eps;
         auto a = renderVoice(p, note, n), b = renderVoice(q, note, n);
         float t[P_COUNT]; for (int i = 0; i < P_COUNT; ++i) t[i] = p[i];
         t[pBody] = 0; t[pTIndex + j] = lvl;
@@ -178,7 +179,7 @@ static void testShimmerAndFreeze() {
     CHECK(octave[1] > 5.0 * octave[0] && octave[1] > 1.0e-4, "shimmer adds no octave (%.6f vs %.6f)", octave[1], octave[0]);
 
     float p[P_COUNT]; defaults(p);
-    p[pReverbOn] = 1; p[pReverbSize] = 0.6f; p[pReverbMix] = 1.0f; p[pAmpR] = 0.05f; p[pWobbleOn] = 0;
+    p[pReverbOn] = 1; p[pReverbSize] = 0.6f; p[pReverbMix] = 1.0f; p[pAmpR] = 0.05f; p[pWobbleOn] = 0; p[pReverbTan] = 1.0f;
     Synth s; FxChain fx; s.prepare(44100.0); fx.prepare(44100.0); s.setParams(p); fx.setParams(p);
     for (int n : {48, 55, 60, 64}) s.noteOn(n, 1.0f);
     tailLevel(s, fx, 2.0);
@@ -210,7 +211,73 @@ static void testShimmerAndFreeze() {
     std::printf("roam: stereo balance fixed when off, moving when on\n");
 }
 
+// 7. Effect tangents must equal the finite-difference derivative of their effect.
+static std::vector<float> runFx(const float* p, const float* freqs, int nf, int n) {
+    FxChain fx; fx.prepare(44100.0); fx.setParams(p);
+    std::vector<float> L((size_t)n), R((size_t)n);
+    for (int i = 0; i < n; ++i) {
+        float v = 0; for (int k = 0; k < nf; ++k) v += 0.12f * std::sin(6.2831853f * freqs[k] * (float)i / 44100.0f + (float)k);
+        L[(size_t)i] = R[(size_t)i] = v;
+    }
+    for (int done = 0; done < n; done += 256) { fx.beginBlock(); fx.process(L.data() + done, R.data() + done, std::min(256, n - done)); }
+    return L;
+}
+
+static void testFxTangents() {
+    const int n = 44100;
+    float base[P_COUNT]; defaults(base);
+    for (int i = 0; i < P_COUNT; ++i) if (kParams[i].kind != kKnob && kParams[i].kind != kChoice) base[i] = 0;
+    base[pVolume] = -20.0f; // keeps the output clipper linear
+
+    { // drive: perturb log-gain
+        const float f[3] = {110.0f, 277.0f, 523.0f};
+        float p[P_COUNT], q[P_COUNT], t[P_COUNT];
+        for (int i = 0; i < P_COUNT; ++i) p[i] = q[i] = t[i] = base[i];
+        p[pDriveOn] = q[pDriveOn] = t[pDriveOn] = 1; p[pDriveAmt] = t[pDriveAmt] = 0.5f;
+        const float eps = 2.0e-3f, gain = 1.0f + 0.25f * 30.0f;
+        q[pDriveAmt] = std::sqrt((gain * std::exp(eps) - 1.0f) / 30.0f);
+        t[pDriveTan] = 1.0f;
+        auto a = runFx(p, f, 3, n), b = runFx(q, f, 3, n), c = runFx(t, f, 3, n);
+        std::vector<float> diff((size_t)n), tan((size_t)n);
+        for (int i = 0; i < n; ++i) { tan[(size_t)i] = c[(size_t)i] - a[(size_t)i]; diff[(size_t)i] = (b[(size_t)i] - a[(size_t)i]) / eps * kDriveTanScale - tan[(size_t)i]; }
+        std::printf("fx tangent drive:  mismatch %.4f  (tangent/effect rms %.2f)\n", rms(diff) / rms(tan), rms(tan) / rms(a));
+        CHECK(rms(diff) / rms(tan) < 0.03, "drive tangent mismatch %.4f", rms(diff) / rms(tan));
+    }
+    { // wobble: perturb depth (the tangent is low-passed at 6 kHz, so test with low tones)
+        const float f[2] = {150.0f, 300.0f};
+        float p[P_COUNT], q[P_COUNT], t[P_COUNT];
+        for (int i = 0; i < P_COUNT; ++i) p[i] = q[i] = t[i] = base[i];
+        p[pWobbleOn] = q[pWobbleOn] = t[pWobbleOn] = 1; p[pWobbleDepth] = t[pWobbleDepth] = 0.4f;
+        const float eps = 2.0e-3f; q[pWobbleDepth] = 0.4f + eps; t[pWobbleTan] = 1.0f;
+        auto a = runFx(p, f, 2, n), b = runFx(q, f, 2, n), c = runFx(t, f, 2, n);
+        std::vector<float> diff((size_t)n), tan((size_t)n);
+        for (int i = 0; i < n; ++i) { tan[(size_t)i] = c[(size_t)i] - a[(size_t)i]; diff[(size_t)i] = (b[(size_t)i] - a[(size_t)i]) / eps * kWobbleTanScale - tan[(size_t)i]; }
+        std::printf("fx tangent wobble: mismatch %.4f  (tangent/effect rms %.2f)\n", rms(diff) / rms(tan), rms(tan) / rms(a));
+        CHECK(rms(diff) / rms(tan) < 0.1, "wobble tangent mismatch %.4f", rms(diff) / rms(tan));
+    }
+    { // reverb size: the comb's tangent against a perturbed feedback
+        Comb a, b; a.prepare(1116); b.prepare(1116); Rng r; r.s = 5;
+        std::vector<float> diff(44100), tan(44100); const float eps = 1.0e-3f;
+        for (int i = 0; i < 44100; ++i) {
+            const float x = i < 2000 ? r.next() : 0.0f; float ta = 0, tb = 0;
+            const float ya = a.process(x, 0.9f, 0.2f, 1.0f, ta), yb = b.process(x, 0.9f + eps, 0.2f, 1.0f, tb);
+            tan[(size_t)i] = ta; diff[(size_t)i] = (yb - ya) / eps - ta;
+        }
+        std::printf("fx tangent size:   mismatch %.4f\n", rms(diff) / rms(tan));
+        CHECK(rms(diff) / rms(tan) < 0.02, "reverb size tangent mismatch %.4f", rms(diff) / rms(tan));
+
+        const float f[3] = {220.0f, 330.0f, 495.0f};
+        float p[P_COUNT], t[P_COUNT];
+        for (int i = 0; i < P_COUNT; ++i) p[i] = t[i] = base[i];
+        p[pReverbOn] = t[pReverbOn] = 1; p[pReverbMix] = t[pReverbMix] = 1.0f; p[pReverbSize] = t[pReverbSize] = 0.7f; t[pReverbTan] = 1.0f;
+        auto w = runFx(p, f, 3, n * 3), c = runFx(t, f, 3, n * 3);
+        std::vector<float> d2(w.size()); for (size_t i = 0; i < w.size(); ++i) d2[i] = c[i] - w[i];
+        std::printf("fx tangent size:   tangent/effect rms %.2f\n", rms(d2) / rms(w));
+    }
+}
+
 int main() {
+    testFxTangents();
     testPatches();
     testShimmerAndFreeze();
     testTangents(); testStability(); testSilence(); testSpeed();

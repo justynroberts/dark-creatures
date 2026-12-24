@@ -19,7 +19,7 @@ constexpr int kChunk = 16; // control-rate step in samples
 
 // Per-tangent gain so that a knob setting of 1.0 lands near the body level at typical settings.
 // Measured by tools/measure in the test suite.
-inline constexpr float kTangentScale[NT] = {0.6f, 0.6f, 2.0f, 4.0f};
+inline constexpr float kTangentScale[NT] = {0.6f, 0.6f, 2.0f, 4.0f, 0.28f};
 
 inline float softClip(float x) {
     x = std::max(-3.0f, std::min(3.0f, x));
@@ -127,7 +127,6 @@ public:
 
         const float gainL = std::sqrt(1.0f - pan) * (0.35f + 0.65f * vel);
         const float gainR = std::sqrt(pan) * (0.35f + 0.65f * vel);
-        const float fmAmp = 1.0f - c.mix, sawAmp = 0.8f * c.mix;
 
         for (int i = 0; i < n; ++i) {
             g += gInc; gs += gsInc; idx += idxInc;
@@ -135,6 +134,7 @@ public:
             const Dual B = Dual::knob(c.feedback, 1);
             const Dual G = Dual::knob(g, 2, gs);      // derivative per unit of log-cutoff
             const Dual K = Dual::knob(c.k, 3, -c.k);  // seed -k: derivative towards more resonance
+            const Dual M = Dual::knob(c.mix, 4);      // osc blend: 0 = FM, 1 = saw
 
             pm += incM; if (pm >= 1.0f) pm -= 1.0f;
             pc += inc;  if (pc >= 1.0f) pc -= 1.0f;
@@ -145,7 +145,7 @@ public:
             m2 = m1; m1 = m;
             const Dual car = sin(I * m + kTwoPi * pc);
 
-            const Dual x = car * fmAmp + sawAmp * saw(ps, inc);
+            const Dual x = car * (1.0f - M) + M * (0.8f * saw(ps, inc));
 
             // zero-delay-feedback state variable low-pass
             const Dual den = G * (G + K) + 1.0f;
@@ -253,9 +253,9 @@ private:
         smooth(ctl.body, p[pBody]);
         const float tanMod = 1.0f + p[pLfoTangent] * ctl.lfo;
         smooth(tl[0], p[pTIndex]); smooth(tl[1], p[pTFeedback]);
-        smooth(tl[2], p[pTCutoff]); smooth(tl[3], p[pTReso]);
+        smooth(tl[2], p[pTCutoff]); smooth(tl[3], p[pTReso]); smooth(tl[4], p[pTBlend]);
         // Roam: every tangent drifts in level and across the stereo field on its own slow clock.
-        static const float lvlMult[NT] = {1.0f, 0.73f, 1.31f, 0.57f}, panMult[NT] = {0.41f, 0.89f, 0.61f, 1.13f};
+        static const float lvlMult[NT] = {1.0f, 0.73f, 1.31f, 0.57f, 0.87f}, panMult[NT] = {0.41f, 0.89f, 0.61f, 1.13f, 0.52f};
         const float roam = std::max(0.0f, std::min(1.0f, p[pRoamAmt])), step = p[pRoamRate] * (float)len / sr;
         for (int j = 0; j < NT; ++j) {
             roamLvl[j] += step * lvlMult[j]; if (roamLvl[j] >= 1.0f) roamLvl[j] -= 1.0f;
@@ -276,7 +276,7 @@ private:
     float sr = 44100.0f, smoothCoef = 0.1f, lfoPhase = 0.0f, bend = 0.0f;
     float p[P_COUNT] = {};
     float tl[NT] = {};
-    float roamLvl[NT] = {0.10f, 0.55f, 0.80f, 0.30f}, roamPan[NT] = {0.00f, 0.50f, 0.25f, 0.75f};
+    float roamLvl[NT] = {0.10f, 0.55f, 0.80f, 0.30f, 0.65f}, roamPan[NT] = {0.00f, 0.50f, 0.25f, 0.75f, 0.40f};
     bool primed = false, pedal = false;
     uint32_t clock = 0;
     VoiceCtl ctl{};

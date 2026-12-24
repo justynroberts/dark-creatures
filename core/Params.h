@@ -8,21 +8,21 @@ enum Param {
     // voice
     pOscMix, pFmRatio, pFmIndex, pFmFeedback, pDrift,
     pCutoff, pReso, pKeyTrack, pEnvCutoff, pEnvIndex,
-    pBody, pTIndex, pTFeedback, pTCutoff, pTReso,
+    pBody, pTIndex, pTFeedback, pTCutoff, pTReso, pTBlend,
     pAmpA, pAmpD, pAmpS, pAmpR,
     pModA, pModD, pModS, pModR,
     pLfoRate, pLfoCutoff, pLfoTangent,
     pRoamAmt, pRoamRate,
     pVolume, pWidth,
     // effects
-    pDriveOn, pDriveAmt, pDriveTone,
+    pDriveOn, pDriveAmt, pDriveTone, pDriveTan,
     pCrushOn, pCrushBits, pCrushRate,
     pToneOn, pToneLow, pToneHigh,
-    pWobbleOn, pWobbleDepth, pWobbleRate, pWobbleFlutter,
+    pWobbleOn, pWobbleDepth, pWobbleRate, pWobbleFlutter, pWobbleTan,
     pChorusOn, pChorusDepth, pChorusRate, pChorusMix,
     pPhaserOn, pPhaserRate, pPhaserDepth, pPhaserMix,
     pDelayOn, pDelayTime, pDelayFeedback, pDelayMix,
-    pReverbOn, pReverbSize, pReverbDamp, pReverbShimmer, pReverbMix, pReverbFreeze,
+    pReverbOn, pReverbSize, pReverbDamp, pReverbShimmer, pReverbMix, pReverbTan, pReverbFreeze,
     pNoiseOn, pNoiseHiss, pNoiseCrackle,
     pPumpOn, pPumpDepth, pPumpDiv,
     P_COUNT
@@ -61,6 +61,7 @@ inline const ParamDef kParams[P_COUNT] = {
     {"tFeedback",   "T FEEDBK","Tangent: Feedback",  "TANGENT", -2.0f,   2.0f,     0.0f,   0, "",   kKnob,  -1},
     {"tCutoff",     "T CUTOFF","Tangent: Cutoff",    "TANGENT", -2.0f,   2.0f,     0.6f,   0, "",   kKnob,  -1},
     {"tReso",       "T RESO",  "Tangent: Resonance", "TANGENT", -2.0f,   2.0f,     0.0f,   0, "",   kKnob,  -1},
+    {"tBlend",      "T BLEND", "Tangent: Osc Blend", "TANGENT", -2.0f,   2.0f,     0.0f,   0, "",   kKnob,  -1},
 
     {"ampA",        "ATTACK",  "Amp Attack",         "AMP",     0.001f,  20.0f,     0.006f, 0.3f, "s", kKnob, 73},
     {"ampD",        "DECAY",   "Amp Decay",          "AMP",     0.01f,   30.0f,     0.9f,   0.8f, "s", kKnob, -1},
@@ -85,6 +86,7 @@ inline const ParamDef kParams[P_COUNT] = {
     {"driveOn",     "DRIVE",   "Drive On",           "DRIVE",   0, 1, 1, 0, "", kToggle, -1},
     {"driveAmt",    "AMOUNT",  "Drive Amount",       "DRIVE",   0.0f,    1.0f,     0.22f,  0, "",   kKnob,  -1},
     {"driveTone",   "TONE",    "Drive Tone",         "DRIVE",   0.0f,    1.0f,     0.6f,   0, "",   kKnob,  -1},
+    {"driveTan",    "T DRIVE", "Tangent: Drive",     "DRIVE",   -2.0f,   2.0f,     0.0f,   0, "",   kKnob,  -1},
 
     {"crushOn",     "CRUSH",   "Crush On",           "CRUSH",   0, 1, 0, 0, "", kToggle, -1},
     {"crushBits",   "BITS",    "Crush Bits",         "CRUSH",   4.0f,    16.0f,    10.0f,  0, "bit", kKnob, -1},
@@ -98,6 +100,7 @@ inline const ParamDef kParams[P_COUNT] = {
     {"wobbleDepth", "DEPTH",   "Wobble Depth",       "WOBBLE",  0.0f,    1.0f,     0.3f,   0, "",   kKnob,  -1},
     {"wobbleRate",  "RATE",    "Wobble Rate",        "WOBBLE",  0.1f,    4.0f,     0.7f,   1.0f, "Hz", kKnob, -1},
     {"wobbleFlutter","FLUTTER","Wobble Flutter",     "WOBBLE",  0.0f,    1.0f,     0.2f,   0, "",   kKnob,  -1},
+    {"wobbleTan",   "T WOBBLE","Tangent: Wobble",    "WOBBLE",  -2.0f,   2.0f,     0.0f,   0, "",   kKnob,  -1},
 
     {"chorusOn",    "CHORUS",  "Chorus On",          "CHORUS",  0, 1, 0, 0, "", kToggle, -1},
     {"chorusDepth", "DEPTH",   "Chorus Depth",       "CHORUS",  0.0f,    1.0f,     0.4f,   0, "",   kKnob,  -1},
@@ -119,6 +122,7 @@ inline const ParamDef kParams[P_COUNT] = {
     {"reverbDamp",  "DAMP",    "Reverb Damping",     "REVERB",  0.0f,    1.0f,     0.6f,   0, "",   kKnob,  -1},
     {"reverbShimmer","SHIMMER","Reverb Shimmer",     "REVERB",  0.0f,    1.0f,     0.0f,   0, "",   kKnob,  -1},
     {"reverbMix",   "MIX",     "Reverb Mix",         "REVERB",  0.0f,    1.0f,     0.2f,   0, "",   kKnob,  91},
+    {"reverbTan",   "T SIZE",  "Tangent: Reverb Size","REVERB", -2.0f,   2.0f,     0.0f,   0, "",   kKnob,  -1},
     {"reverbFreeze","FREEZE",  "Reverb Freeze",      "REVERB",  0, 1, 0, 0, "", kSwitch, 66},
 
     {"noiseOn",     "NOISE",   "Noise On",           "NOISE",   0, 1, 0, 0, "", kToggle, -1},

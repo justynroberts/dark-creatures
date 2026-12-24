@@ -8,11 +8,11 @@ namespace {
 constexpr int kMargin = 24, kHeaderH = 56, kCellW = 64, kCellH = 76, kGroupHeadH = 24, kRowGap = 16, kGroupGap = 20;
 constexpr int kRowH = kGroupHeadH + kCellH;
 
-const char* const kRows[4][5] = {
-    {"OSC", "FILTER", "TANGENT", nullptr, nullptr},
-    {"AMP", "MOD", "LFO", "ROAM", "OUT"},
-    {"DRIVE", "CRUSH", "RADIO", "WOBBLE", "CHORUS"},
-    {"PHASER", "DELAY", "REVERB", "NOISE", "PUMP"},
+const char* const kRows[4][6] = {
+    {"OSC", "FILTER", "TANGENT", nullptr, nullptr, nullptr},
+    {"AMP", "MOD", "LFO", "ROAM", "OUT", nullptr},
+    {"DRIVE", "CRUSH", "RADIO", "WOBBLE", "NOISE", "PUMP"},
+    {"CHORUS", "PHASER", "DELAY", "REVERB", nullptr, nullptr},
 };
 
 juce::String formatValue(const ParamDef& d, float v) {
@@ -58,7 +58,7 @@ KnobCell::KnobCell(DarkCreaturesEditor& editor, int paramIndex) : param(paramInd
     slider.setRotaryParameters(juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
     slider.setTitle(d.name);
     slider.setWantsKeyboardFocus(true);
-    slider.getProperties().set("accent", juce::String(d.group) == "TANGENT");
+    slider.getProperties().set("accent", juce::String(d.group) == "TANGENT" || juce::String(d.label).startsWith("T ")); // amber marks every tangent control
     slider.getProperties().set("bipolar", d.min < 0.0f);
     addAndMakeVisible(slider);
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(owner.proc.apvts, d.id, slider);
@@ -398,7 +398,7 @@ void DarkCreaturesEditor::layoutPanel() {
     for (int row = 0; row < 4; ++row) {
         if (row == 2) { y += 20; fxZone = juce::Rectangle<int>(0, y - 12, getWidth(), getHeight() - (y - 12)); }
         int x = kMargin;
-        for (int gi = 0; gi < 5 && kRows[row][gi] != nullptr; ++gi) {
+        for (int gi = 0; gi < 6 && kRows[row][gi] != nullptr; ++gi) {
             const juce::String name(kRows[row][gi]);
             Group grp; grp.name = name; grp.accent = name == "TANGENT";
             int count = 0;

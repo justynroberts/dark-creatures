@@ -33,16 +33,27 @@ Each voice is a two-operator FM pair with feedback, blended with a saw, into a r
 | FM feedback | T FEEDBK | The grit that feedback adds, without the tone underneath |
 | Filter cutoff | T CUTOFF | A band of energy riding the cutoff, like a formant |
 | Filter resonance | T RESO | The ring of the filter on its own |
+| Osc blend | T BLEND | The difference between the FM and saw sources, filtered |
 
-BODY sets the level of the normal sound. Each tangent knob runs from -2 to +2: positive values push the patch further in that knob's direction than the knob itself can go, negative values pull the other way. Turn BODY down and the tangents up for the thinnest, most lo-fi tone.
+Three more tangents live in the effects, next to the knob they belong to. Each is mixed in at its own effect, so everything after it in the chain processes it too:
+
+| Effect knob | Tangent control | What you hear |
+|---|---|---|
+| Drive amount | T DRIVE | What more drive would add. Negative values back the distortion off around the loud parts |
+| Wobble depth | T WOBBLE | The motion of the tape wobble as a bright, moving layer, without extra pitch drift |
+| Reverb size | T SIZE | The late part of the tail with no attack. Positive values make tails bloom after the note; negative values tighten them towards a gated sound |
+
+Every tangent knob is amber on the panel.
+
+BODY sets the level of the normal sound. Each of the eight tangent knobs runs from -2 to +2: positive values push the patch further in that knob's direction than the knob itself can go, negative values pull the other way. Turn BODY down and the tangents up for the thinnest, most lo-fi tone.
 
 Pitch has no tangent on purpose: that derivative grows without limit over time.
 
-**ROAM** sets the four tangents drifting. Each one fades in and out and moves across the stereo field on its own slow clock, so a held chord keeps changing without you touching anything. AMOUNT is how far they wander, RATE is how fast (down to one cycle every 100 seconds).
+**ROAM** sets the five voice tangents drifting. Each one fades in and out and moves across the stereo field on its own slow clock, so a held chord keeps changing without you touching anything. AMOUNT is how far they wander, RATE is how fast (down to one cycle every 100 seconds).
 
 ## Patches
 
-53 factory patches in seven groups: Keys, Pads, Bass, Leads, Plucks, Textures and Soundscapes. The Soundscapes are slow: hold a chord and give them ten seconds. All are level-matched, so stepping through them doesn't jump in volume.
+61 factory patches in eight groups: Keys, Pads, Bass, Leads, Plucks, Textures, Soundscapes and Tangents (built around the newer tangent controls). The Soundscapes are slow: hold a chord and give them ten seconds. All are level-matched, so stepping through them doesn't jump in volume.
 
 - The arrows in the header step through them; clicking the patch name opens the full menu.
 - MIDI Program Change selects a factory patch by number (0 is Init).
@@ -61,7 +72,7 @@ SHIMMER feeds the reverb tail back into itself an octave higher, so tails rise a
 
 ## MIDI control
 
-Every one of the 67 parameters can be driven three ways:
+Every one of the 71 parameters can be driven three ways:
 
 1. **MIDI learn.** Right-click any knob or power switch, choose "Learn MIDI CC", move a control on your device. Mappings are saved with the project and with presets. "Forget" and "Restore factory MIDI map" are in the same menu.
 2. **Host automation.** Every parameter is exposed to the DAW, so Ableton's own MIDI map and automation lanes work too.
