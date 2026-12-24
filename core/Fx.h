@@ -75,6 +75,7 @@ public:
         sr = (float)sampleRate;
         for (int c = 0; c < 2; ++c) {
             wob[c].prepare((int)(0.05f * sr)); cho[c].prepare((int)(0.06f * sr)); dly[c].prepare((int)(1.7f * sr));
+            shift.prepare((int)(0.1f * sr)); shimHp = Svf(); shimLp = Svf(); shimFb = 0; shimPhase = 0;
             static const int combT[8] = {1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617};
             static const int apT[4] = {556, 441, 341, 225};
             const float scale = sr / 44100.0f;
@@ -214,15 +215,37 @@ private:
 
         if (on(pReverbOn)) {
             const float mixAmt = s[pReverbOn] * s[pReverbMix];
-            const float fb = 0.7f + 0.28f * s[pReverbSize], damp = 0.05f + 0.45f * s[pReverbDamp];
+            const float size = s[pReverbSize], size3 = size * size * size;
+            const float frozen = std::max(0.0f, std::min(1.0f, s[pReverbFreeze]));
+            // Freeze: close the input and make the loop lossless, so the current tail holds for as long as you like.
+            const float fbOpen = 0.7f + 0.28f * size + 0.012f * size3 * size3;
+            const float fb = fbOpen + (1.0f - fbOpen) * frozen;
+            const float damp = (0.05f + 0.45f * s[pReverbDamp]) * (1.0f - frozen);
+            const float inGain = 1.0f - frozen;
+            // a longer tail stores more energy: trim the wet level so turning SIZE up does not also turn the volume up
+            const float wetGain = 3.0f * std::sqrt(1.0f - fbOpen * fbOpen) / 0.52f;
+            // Shimmer: the tail is pitched up an octave and fed back in. The gain tracks the reverb's own gain
+            // (which grows with size) so the loop stays below unity everywhere.
+            const float shim = s[pReverbShimmer] * 0.3f * std::sqrt(1.0f - fbOpen * fbOpen);
+            const float window = 0.09f * sr, phaseInc = 1.0f / window;
+            shimHp.set(280.0f, sr); shimLp.set(5200.0f, sr);
             for (int i = 0; i < n; ++i) {
-                const float in = (L[i] + R[i]) * 0.015f;
+                const float in = ((L[i] + R[i]) * 0.015f + shimFb) * inGain;
+                float wet = 0.0f;
                 for (int c = 0; c < 2; ++c) {
                     float acc = 0.0f;
                     for (int k = 0; k < 8; ++k) acc += comb[c][k].process(in, fb, damp);
                     for (int k = 0; k < 4; ++k) acc = rap[c][k].process(acc);
-                    ch[c][i] = ch[c][i] * (1.0f - 0.35f * mixAmt) + 3.0f * mixAmt * acc;
+                    ch[c][i] = ch[c][i] * (1.0f - 0.35f * mixAmt) + wetGain * mixAmt * acc;
+                    wet += 0.5f * acc;
                 }
+                // octave-up shifter: two read heads sweeping a short delay, crossfaded with Hann windows
+                shift.write(wet);
+                shimPhase += phaseInc; if (shimPhase >= 1.0f) shimPhase -= 1.0f;
+                const float ph2 = shimPhase < 0.5f ? shimPhase + 0.5f : shimPhase - 0.5f;
+                const float up = shift.read(1.0f + window * (1.0f - shimPhase)) * (0.5f - 0.5f * std::cos(kTwoPi * shimPhase))
+                               + shift.read(1.0f + window * (1.0f - ph2)) * (0.5f - 0.5f * std::cos(kTwoPi * ph2));
+                shimFb = 0.05f * softClip(20.0f * shim * shimLp.low(shimHp.high(up)));
             }
         }
 
@@ -281,6 +304,7 @@ private:
     float phX[2][4] = {}, phY[2][4] = {};
     float dlyLp[2] = {}, delaySm = 0, hissLp[2] = {};
     Comb comb[2][8]; Allpass rap[2][4];
+    DelayLine shift; Svf shimHp, shimLp; float shimFb = 0, shimPhase = 0;
     double pumpPh = 0; float pumpGain = 1;
 };
 

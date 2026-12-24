@@ -1,5 +1,6 @@
 // Offline patch tour: plays a short phrase through a selection of factory patches and writes one WAV.
-// Usage: darkcreatures_render_tour out.wav [patch name ...]   (no names = a default selection)
+// Usage: darkcreatures_render_tour out.wav [--long] [patch name ...]   (no names = a default selection)
+// --long holds one wide chord for 16 s and lets it ring for 8 s more, for slow soundscape patches.
 #include "Fx.h"
 #include "Presets.h"
 #include "Synth.h"
@@ -12,10 +13,11 @@ using namespace darkcreatures;
 int main(int argc, char** argv) {
     const char* path = argc > 1 ? argv[1] : "dark-creatures-patch-tour.wav";
     std::vector<std::string> names;
-    for (int i = 2; i < argc; ++i) names.push_back(argv[i]);
+    bool longMode = false;
+    for (int i = 2; i < argc; ++i) { if (!std::strcmp(argv[i], "--long")) longMode = true; else names.push_back(argv[i]); }
     if (names.empty()) names = {"Dust Keys", "Attic Piano", "Glass Tangent", "Dusk Pad", "Tangent Choir", "Tape Bass",
                                 "Rubber Tangent", "Cassette Lead", "Kalimba Tape", "Pluck Tangent", "Broken Radio", "Ghost Signal"};
-    const int sr = 44100, block = 64, slot = sr * 4;
+    const int sr = 44100, block = 64, slot = sr * (longMode ? 24 : 4);
     std::vector<int16_t> out;
     for (const auto& name : names) {
         const Preset* pr = nullptr;
@@ -30,7 +32,10 @@ int main(int argc, char** argv) {
         float L[block], R[block];
         for (int pos = 0; pos < slot; pos += block) {
             const int step = pos / (sr / 4), prev = (pos - block) / (sr / 4);
-            if (pos == 0 || step != prev) {
+            if (longMode) {
+                if (pos == 0) for (int n : {41, 53, 57, 60, 64}) s.noteOn(n, 0.7f);
+                if (pos / block == sr * 16 / block) s.allNotesOff();
+            } else if (pos == 0 || step != prev) {
                 if (mono && step < 11) { s.allNotesOff(); s.noteOn((bass ? 33 : 69) + line[step % 8], 0.8f); }
                 else if (pluck && step < 11) { s.noteOn((step < 6 ? chordA : chordB)[step % 4] + (step % 8 >= 4 ? 12 : 0), 0.75f); if (step > 1) s.noteOff((step < 8 ? chordA : chordB)[(step - 2) % 4]); }
                 else if (!mono && !pluck && (step == 0 || step == 6)) { s.allNotesOff(); for (int n : (step == 0 ? chordA : chordB)) s.noteOn(n, 0.75f); }

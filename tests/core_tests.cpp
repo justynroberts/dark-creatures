@@ -57,7 +57,7 @@ static void testStability() {
         float p[P_COUNT];
         for (int i = 0; i < P_COUNT; ++i) {
             const float u = 0.5f + 0.5f * r.next();
-            p[i] = kParams[i].kind == kToggle ? (u > 0.4f ? 1.0f : 0.0f) : kParams[i].min + u * (kParams[i].max - kParams[i].min);
+            p[i] = (kParams[i].kind == kToggle || kParams[i].kind == kSwitch) ? (u > 0.4f ? 1.0f : 0.0f) : kParams[i].min + u * (kParams[i].max - kParams[i].min);
             if (trial % 3 == 0 && kParams[i].kind == kKnob) p[i] = u > 0.5f ? kParams[i].max : kParams[i].min; // corners
         }
         Synth s; FxChain fx; s.prepare(44100.0); fx.prepare(44100.0); s.setParams(p); fx.setParams(p);
@@ -79,7 +79,7 @@ static void testStability() {
 // 3. Voices must end, so the synth goes silent after release.
 static void testSilence() {
     float p[P_COUNT]; defaults(p);
-    for (int i = 0; i < P_COUNT; ++i) if (kParams[i].kind == kToggle) p[i] = 0;
+    for (int i = 0; i < P_COUNT; ++i) if (kParams[i].kind != kKnob && kParams[i].kind != kChoice) p[i] = 0;
     Synth s; s.prepare(44100.0); s.setParams(p);
     std::vector<float> L(512), R(512);
     for (int n = 48; n < 56; ++n) s.noteOn(n, 1.0f);
@@ -97,6 +97,7 @@ static void testSilence() {
 static void testSpeed() {
     float p[P_COUNT]; defaults(p);
     for (int i = 0; i < P_COUNT; ++i) if (kParams[i].kind == kToggle) p[i] = 1;
+    p[pReverbShimmer] = 1; p[pRoamAmt] = 1;
     Synth s; FxChain fx; s.prepare(48000.0); fx.prepare(48000.0); s.setParams(p); fx.setParams(p);
     for (int n = 48; n < 56; ++n) s.noteOn(n, 0.9f);
     std::vector<float> L(512), R(512);
@@ -122,23 +123,96 @@ static void testPatches() {
         else if (!std::strcmp(pr.category, "Leads")) s.noteOn(72, 0.8f);
         else for (int n : {48, 55, 60, 64}) s.noteOn(n, 0.8f);
         std::vector<float> L(256), R(256); double sum = 0; float peak = 0; bool finite = true;
-        const int blocks = 44100 * 3 / 256;
+        const bool slow = !std::strcmp(pr.category, "Soundscapes");
+        const int blocks = 44100 * (slow ? 14 : 3) / 256, from = slow ? 44100 * 9 / 256 : 0;
         for (int b = 0; b < blocks; ++b) {
             s.render(L.data(), R.data(), 256); fx.beginBlock(); fx.process(L.data(), R.data(), 256);
             for (int i = 0; i < 256; ++i) {
                 finite = finite && std::isfinite(L[(size_t)i]) && std::isfinite(R[(size_t)i]);
                 peak = std::max(peak, std::max(std::fabs(L[(size_t)i]), std::fabs(R[(size_t)i])));
-                sum += 0.5 * ((double)L[(size_t)i] * L[(size_t)i] + (double)R[(size_t)i] * R[(size_t)i]);
+                if (b >= from) sum += 0.5 * ((double)L[(size_t)i] * L[(size_t)i] + (double)R[(size_t)i] * R[(size_t)i]);
             }
         }
-        const double level = std::sqrt(sum / (blocks * 256.0));
-        CHECK(finite && peak <= 0.95f && level > 0.05 && level < 0.16, "patch %s: peak %.2f rms %.3f", pr.name, peak, level);
+        const double level = std::sqrt(sum / ((blocks - from) * 256.0));
+        CHECK(finite && peak <= 0.95f && level > (slow ? 0.04 : 0.05) && level < (slow ? 0.2 : 0.16), "patch %s: peak %.2f rms %.3f", pr.name, peak, level);
     }
     std::printf("patches: %d factory patches render at a matched level\n", (int)kPresets.size());
 }
 
+// 6. Shimmer must bloom and then die away; freeze must hold the tail without growing or fading.
+static double tailLevel(Synth& s, FxChain& fx, double seconds) {
+    std::vector<float> L(256), R(256); double sum = 0; const int blocks = (int)(44100.0 * seconds / 256.0);
+    for (int b = 0; b < blocks; ++b) {
+        s.render(L.data(), R.data(), 256); fx.beginBlock(); fx.process(L.data(), R.data(), 256);
+        if (b >= blocks - 172) for (int i = 0; i < 256; ++i) sum += (double)L[(size_t)i] * L[(size_t)i]; // last second
+    }
+    return std::sqrt(sum / (172.0 * 256.0));
+}
+
+static void testShimmerAndFreeze() {
+    for (float size : {0.3f, 0.7f, 1.0f}) {
+        float p[P_COUNT]; defaults(p);
+        p[pReverbOn] = 1; p[pReverbSize] = size; p[pReverbShimmer] = 1.0f; p[pReverbMix] = 1.0f; p[pReverbDamp] = 0.0f; p[pAmpR] = 0.05f;
+        Synth s; FxChain fx; s.prepare(44100.0); fx.prepare(44100.0); s.setParams(p); fx.setParams(p);
+        for (int n : {48, 55, 60, 64}) s.noteOn(n, 1.0f);
+        tailLevel(s, fx, 2.0); s.allNotesOff();
+        const double early = tailLevel(s, fx, 3.0), late = tailLevel(s, fx, 40.0);
+        std::printf("shimmer size %.1f: tail %.4f after 3 s, %.5f after 43 s\n", size, early, late);
+        CHECK(std::isfinite(late) && late < 0.5 * early, "shimmer tail does not decay at size %.1f (%.4f -> %.4f)", size, early, late);
+    }
+    // Shimmer must actually add the octave: play a plain 220 Hz tone and look for 440 Hz in the tail.
+    double octave[2] = {0, 0};
+    for (int pass = 0; pass < 2; ++pass) {
+        float q[P_COUNT]; defaults(q);
+        for (int i = 0; i < P_COUNT; ++i) if (kParams[i].kind == kToggle) q[i] = 0;
+        q[pReverbOn] = 1; q[pReverbSize] = 0.8f; q[pReverbMix] = 1.0f; q[pReverbShimmer] = (float)pass; q[pAmpR] = 0.05f;
+        q[pOscMix] = 0; q[pFmIndex] = 0; q[pEnvIndex] = 0; q[pFmFeedback] = 0; q[pTCutoff] = 0; q[pDrift] = 0; q[pCutoff] = 16000; q[pAmpS] = 1;
+        Synth s2; FxChain fx2; s2.prepare(44100.0); fx2.prepare(44100.0); s2.setParams(q); fx2.setParams(q);
+        s2.noteOn(57, 1.0f); tailLevel(s2, fx2, 3.0); s2.allNotesOff(); tailLevel(s2, fx2, 0.5);
+        std::vector<float> L(44100), R(44100); s2.render(L.data(), R.data(), 44100); fx2.beginBlock(); fx2.process(L.data(), R.data(), 44100);
+        double re = 0, im = 0;
+        for (int i = 0; i < 44100; ++i) { const double w = 2.0 * 3.141592653589793 * 440.0 * i / 44100.0; re += L[(size_t)i] * std::cos(w); im += L[(size_t)i] * std::sin(w); }
+        octave[pass] = std::sqrt(re * re + im * im) / 44100.0;
+    }
+    std::printf("shimmer: 440 Hz in the tail of a 220 Hz note, off %.6f, on %.6f\n", octave[0], octave[1]);
+    CHECK(octave[1] > 5.0 * octave[0] && octave[1] > 1.0e-4, "shimmer adds no octave (%.6f vs %.6f)", octave[1], octave[0]);
+
+    float p[P_COUNT]; defaults(p);
+    p[pReverbOn] = 1; p[pReverbSize] = 0.6f; p[pReverbMix] = 1.0f; p[pAmpR] = 0.05f; p[pWobbleOn] = 0;
+    Synth s; FxChain fx; s.prepare(44100.0); fx.prepare(44100.0); s.setParams(p); fx.setParams(p);
+    for (int n : {48, 55, 60, 64}) s.noteOn(n, 1.0f);
+    tailLevel(s, fx, 2.0);
+    p[pReverbFreeze] = 1; s.setParams(p); fx.setParams(p);
+    tailLevel(s, fx, 0.5); s.allNotesOff();
+    const double held = tailLevel(s, fx, 3.0), later = tailLevel(s, fx, 60.0);
+    std::printf("freeze: %.4f after 3 s, %.4f after a further minute\n", held, later);
+    CHECK(held > 0.01 && later > 0.7 * held && later < 1.3 * held, "freeze does not hold the tail (%.4f -> %.4f)", held, later);
+    p[pReverbFreeze] = 0; s.setParams(p); fx.setParams(p);
+    const double released = tailLevel(s, fx, 30.0);
+    CHECK(released < 0.1 * held, "tail does not fade after freeze is released (%.4f)", released);
+
+    // With roam off, left and right tangent weights must be equal (so nothing changed for existing patches).
+    defaults(p); p[pRoamAmt] = 0; p[pTCutoff] = 1.0f;
+    for (int i = 0; i < P_COUNT; ++i) if (kParams[i].kind == kToggle) p[i] = 0;
+    Synth a; a.prepare(44100.0); a.setParams(p); a.noteOn(60, 0.8f);
+    p[pRoamAmt] = 1.0f; p[pRoamRate] = 1.0f;
+    Synth b; b.prepare(44100.0); b.setParams(p); b.noteOn(60, 0.8f);
+    std::vector<float> L(4096), R(4096), L2(4096), R2(4096); double ratioOff = 0, ratioOn = 0;
+    for (int blk = 0; blk < 40; ++blk) {
+        a.render(L.data(), R.data(), 4096); b.render(L2.data(), R2.data(), 4096);
+        double l = 0, r = 0, l2 = 0, r2 = 0;
+        for (int i = 0; i < 4096; ++i) { l += L[(size_t)i] * L[(size_t)i]; r += R[(size_t)i] * R[(size_t)i]; l2 += L2[(size_t)i] * L2[(size_t)i]; r2 += R2[(size_t)i] * R2[(size_t)i]; }
+        if (blk == 0) ratioOff = l / r;
+        CHECK(std::fabs(l / r - ratioOff) < 0.02 * ratioOff, "stereo balance moved with roam off");
+        ratioOn = std::max(ratioOn, std::fabs(std::log(l2 / r2) - std::log(ratioOff)));
+    }
+    CHECK(ratioOn > 0.2, "roam does not move the tangents across the stereo field (%.3f)", ratioOn);
+    std::printf("roam: stereo balance fixed when off, moving when on\n");
+}
+
 int main() {
     testPatches();
+    testShimmerAndFreeze();
     testTangents(); testStability(); testSilence(); testSpeed();
     std::printf(failures ? "\n%d FAILURES\n" : "\nall core tests passed\n", failures);
     return failures ? 1 : 0;

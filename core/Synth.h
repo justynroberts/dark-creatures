@@ -66,6 +66,7 @@ struct VoiceCtl {
     float mix, ratio, index, feedback, drift;
     float cutoff, k, keyTrack, envCutoff, envIndex;
     float body, tl[NT];
+    float wl[NT], wr[NT]; // per-tangent stereo weights (both 1 when roam is off)
     float lfo, lfoCutoff;
     float bend;
 };
@@ -153,11 +154,16 @@ public:
             ic1 = v1 * 2.0f - ic1;
             ic2 = v2 * 2.0f - ic2;
 
-            float out = c.body * v2.v;
-            for (int j = 0; j < NT; ++j) out += c.tl[j] * kTangentScale[j] * v2.d[j];
-            out = softClip(out) * amp.tick();
-            L[i] += out * gainL;
-            R[i] += out * gainR;
+            const float body = c.body * v2.v;
+            float tanL = 0.0f, tanR = 0.0f;
+            for (int j = 0; j < NT; ++j) {
+                const float t = c.tl[j] * kTangentScale[j] * v2.d[j];
+                tanL += t * c.wl[j];
+                tanR += t * c.wr[j];
+            }
+            const float a = amp.tick();
+            L[i] += softClip(body + tanL) * a * gainL;
+            R[i] += softClip(body + tanR) * a * gainR;
         }
         // keep the recursive states out of denormal territory
         ic1.v += 1.0e-20f; ic2.v += 1.0e-20f;
@@ -248,7 +254,18 @@ private:
         const float tanMod = 1.0f + p[pLfoTangent] * ctl.lfo;
         smooth(tl[0], p[pTIndex]); smooth(tl[1], p[pTFeedback]);
         smooth(tl[2], p[pTCutoff]); smooth(tl[3], p[pTReso]);
-        for (int j = 0; j < NT; ++j) ctl.tl[j] = tl[j] * tanMod;
+        // Roam: every tangent drifts in level and across the stereo field on its own slow clock.
+        static const float lvlMult[NT] = {1.0f, 0.73f, 1.31f, 0.57f}, panMult[NT] = {0.41f, 0.89f, 0.61f, 1.13f};
+        const float roam = std::max(0.0f, std::min(1.0f, p[pRoamAmt])), step = p[pRoamRate] * (float)len / sr;
+        for (int j = 0; j < NT; ++j) {
+            roamLvl[j] += step * lvlMult[j]; if (roamLvl[j] >= 1.0f) roamLvl[j] -= 1.0f;
+            roamPan[j] += step * panMult[j]; if (roamPan[j] >= 1.0f) roamPan[j] -= 1.0f;
+            const float level = 1.0f - roam * (0.5f - 0.5f * std::sin(kTwoPi * roamLvl[j]));
+            const float theta = 0.7853982f * (1.0f + roam * std::sin(kTwoPi * roamPan[j]));
+            ctl.tl[j] = tl[j] * tanMod * level;
+            ctl.wl[j] = 1.4142136f * std::cos(theta);
+            ctl.wr[j] = 1.4142136f * std::sin(theta);
+        }
         ctl.drift = p[pDrift]; ctl.keyTrack = p[pKeyTrack];
         ctl.envCutoff = p[pEnvCutoff]; ctl.envIndex = p[pEnvIndex];
         ctl.lfoCutoff = p[pLfoCutoff];
@@ -259,6 +276,7 @@ private:
     float sr = 44100.0f, smoothCoef = 0.1f, lfoPhase = 0.0f, bend = 0.0f;
     float p[P_COUNT] = {};
     float tl[NT] = {};
+    float roamLvl[NT] = {0.10f, 0.55f, 0.80f, 0.30f}, roamPan[NT] = {0.00f, 0.50f, 0.25f, 0.75f};
     bool primed = false, pedal = false;
     uint32_t clock = 0;
     VoiceCtl ctl{};

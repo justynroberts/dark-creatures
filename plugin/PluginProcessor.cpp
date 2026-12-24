@@ -10,6 +10,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout DarkCreaturesProcessor::crea
         const juce::ParameterID pid{d.id, 1};
         switch (d.kind) {
             case kToggle:
+            case kSwitch:
                 layout.add(std::make_unique<juce::AudioParameterBool>(pid, d.name, d.def > 0.5f));
                 break;
             case kChoice:
@@ -110,7 +111,7 @@ void DarkCreaturesProcessor::timerCallback() {
             if (p <= kProgramChange) { loadFactoryPatch((kProgramChange - p) % (int)kPresets.size()); continue; }
             if (p < 0 || p >= P_COUNT) continue;
             float v = queueValue[(size_t)i];
-            if (kParams[p].kind == kToggle) v = v >= 0.5f ? 1.0f : 0.0f;
+            if (kParams[p].kind == kToggle || kParams[p].kind == kSwitch) v = v >= 0.5f ? 1.0f : 0.0f;
             params[(size_t)p]->setValueNotifyingHost(v);
         }
     };

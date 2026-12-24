@@ -35,6 +35,7 @@ int main() {
 
     midi.addEvent(juce::MidiMessage::controllerEvent(1, 74, 0), 0);            // factory map: CC74 -> cutoff
     midi.addEvent(juce::MidiMessage::controllerEvent(1, 7, 127), 6);           // factory map: CC7 -> volume
+    midi.addEvent(juce::MidiMessage::controllerEvent(1, 66, 127), 7);          // factory map: CC66 -> reverb freeze
     run(*proc, midi, 2);
     proc->beginLearn(pReverbMix);                                              // learn takes the next CC that arrives
     midi.addEvent(juce::MidiMessage::controllerEvent(1, 20, 127), 5);
@@ -44,6 +45,7 @@ int main() {
     juce::Timer::callAfterDelay(300, [&proc] {
         CHECK(value(*proc, pCutoff) < 41.0f, "CC 74 moved the cutoff to its minimum");
         CHECK(value(*proc, pVolume) > 5.9f, "CC 7 moved the volume to its maximum");
+        CHECK(value(*proc, pReverbFreeze) > 0.5f, "CC 66 switched reverb freeze on");
         CHECK(proc->learningParam() == -1 && proc->ccForParam(pReverbMix) == 20, "MIDI learn bound CC 20 to reverb mix");
         CHECK(value(*proc, pReverbMix) > 0.99f, "the learned CC drives reverb mix");
         CHECK(proc->patchName() == kPresets[9].name, "MIDI Program Change loaded the matching factory patch");

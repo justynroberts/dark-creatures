@@ -38,9 +38,11 @@ BODY sets the level of the normal sound. Each tangent knob runs from -2 to +2: p
 
 Pitch has no tangent on purpose: that derivative grows without limit over time.
 
+**ROAM** sets the four tangents drifting. Each one fades in and out and moves across the stereo field on its own slow clock, so a held chord keeps changing without you touching anything. AMOUNT is how far they wander, RATE is how fast (down to one cycle every 100 seconds).
+
 ## Patches
 
-41 factory patches in six groups: Keys, Pads, Bass, Leads, Plucks and Textures. All are level-matched, so stepping through them doesn't jump in volume.
+53 factory patches in seven groups: Keys, Pads, Bass, Leads, Plucks, Textures and Soundscapes. The Soundscapes are slow: hold a chord and give them ten seconds. All are level-matched, so stepping through them doesn't jump in volume.
 
 - The arrows in the header step through them; clicking the patch name opens the full menu.
 - MIDI Program Change selects a factory patch by number (0 is Init).
@@ -53,11 +55,13 @@ To add factory patches, add a line to `tools/make_presets.py` and run `python3 t
 
 In signal order, each with its own power switch:
 
-DRIVE (saturation), CRUSH (bit depth and sample rate), RADIO (low and high cut), WOBBLE (tape wow and flutter), CHORUS, PHASER, DELAY (tape-style, pitch glides when you move TIME), REVERB, NOISE (hiss and vinyl crackle), PUMP (tempo-synced ducking), then WIDTH and VOLUME.
+DRIVE (saturation), CRUSH (bit depth and sample rate), RADIO (low and high cut), WOBBLE (tape wow and flutter), CHORUS, PHASER, DELAY (tape-style, pitch glides when you move TIME), REVERB (with SHIMMER and FREEZE), NOISE (hiss and vinyl crackle), PUMP (tempo-synced ducking), then WIDTH and VOLUME.
+
+SHIMMER feeds the reverb tail back into itself an octave higher, so tails rise and bloom. FREEZE holds whatever is in the reverb for as long as it stays on, while you carry on playing dry over the top; it's on CC 66 by default, so a second pedal works well. Reverb SIZE now reaches tails of around 25 seconds, and attack, decay and release go up to 20 or 30 seconds.
 
 ## MIDI control
 
-Every one of the 63 parameters can be driven three ways:
+Every one of the 67 parameters can be driven three ways:
 
 1. **MIDI learn.** Right-click any knob or power switch, choose "Learn MIDI CC", move a control on your device. Mappings are saved with the project and with presets. "Forget" and "Restore factory MIDI map" are in the same menu.
 2. **Host automation.** Every parameter is exposed to the DAW, so Ableton's own MIDI map and automation lanes work too.
@@ -67,6 +71,7 @@ Every one of the 63 parameters can be driven three ways:
 |---|---|
 | 1 (mod wheel) | LFO to tangents |
 | 7 | Volume |
+| 66 | Reverb freeze |
 | 71 | Filter resonance |
 | 72 | Amp release |
 | 73 | Amp attack |

@@ -50,6 +50,30 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> attachment;
 };
 
+// A latching switch inside a section (reverb freeze), with its legend above.
+class SwitchCell : public juce::Component {
+public:
+    SwitchCell(DarkCreaturesEditor& editor, int paramIndex);
+    void paint(juce::Graphics&) override;
+    void resized() override;
+
+    struct Latch : public juce::Button {
+        Latch(DarkCreaturesEditor& e, int p) : juce::Button({}), owner(e), param(p) {}
+        void paintButton(juce::Graphics&, bool highlighted, bool down) override;
+        void mouseDown(const juce::MouseEvent& e) override;
+        void mouseEnter(const juce::MouseEvent& e) override;
+        DarkCreaturesEditor& owner;
+        const int param;
+    };
+
+    Latch button;
+    const int param;
+
+private:
+    DarkCreaturesEditor& owner;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> attachment;
+};
+
 // Small flat button: an icon, or the current patch name.
 class HeaderButton : public juce::Button {
 public:
@@ -93,6 +117,8 @@ public:
     void setHover(int param);
     void applyTheme();
     void showPatchMenu();
+    juce::String valueTextFor(int param) const;
+    juce::Component* cellFor(int param) const;
 
     DarkCreaturesProcessor& proc;
     Theme theme;
@@ -107,6 +133,7 @@ private:
     juce::Typeface::Ptr medium, semibold;
     juce::OwnedArray<KnobCell> cells;
     juce::OwnedArray<PowerButton> powers;
+    juce::OwnedArray<SwitchCell> switches;
     juce::Array<Group> groups;
     juce::TextButton lightButton{"LIGHT"}, darkButton{"DARK"};
     std::unique_ptr<HeaderButton> prevPatch, nextPatch, patchButton;

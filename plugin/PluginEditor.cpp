@@ -10,7 +10,7 @@ constexpr int kRowH = kGroupHeadH + kCellH;
 
 const char* const kRows[4][5] = {
     {"OSC", "FILTER", "TANGENT", nullptr, nullptr},
-    {"AMP", "MOD", "LFO", "OUT", nullptr},
+    {"AMP", "MOD", "LFO", "ROAM", "OUT"},
     {"DRIVE", "CRUSH", "RADIO", "WOBBLE", "CHORUS"},
     {"PHASER", "DELAY", "REVERB", "NOISE", "PUMP"},
 };
@@ -116,6 +116,43 @@ void PowerButton::paintButton(juce::Graphics& g, bool highlighted, bool down) {
     }
 }
 
+// --------------------------------------------------------------------------------------- latch switch
+
+SwitchCell::SwitchCell(DarkCreaturesEditor& editor, int paramIndex) : button(editor, paramIndex), param(paramIndex), owner(editor) {
+    button.setClickingTogglesState(true);
+    button.setTitle(kParams[param].name);
+    button.setWantsKeyboardFocus(true);
+    addAndMakeVisible(button);
+    attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(owner.proc.apvts, kParams[param].id, button);
+}
+
+void SwitchCell::resized() { button.setBounds((getWidth() - 44) / 2, 26, 44, 24); }
+
+void SwitchCell::paint(juce::Graphics& g) {
+    const bool learning = owner.proc.learningParam() == param;
+    g.setFont(owner.legendFont());
+    g.setColour(learning ? owner.theme.accent : owner.theme.muted);
+    g.drawText(learning ? juce::String("MOVE A CC") : juce::String(kParams[param].label), 0, 0, getWidth(), 16, juce::Justification::centred, false);
+}
+
+void SwitchCell::Latch::mouseDown(const juce::MouseEvent& e) {
+    if (e.mods.isPopupMenu()) { owner.showLearnMenu(param, this); return; }
+    juce::Button::mouseDown(e);
+}
+void SwitchCell::Latch::mouseEnter(const juce::MouseEvent& e) { owner.setHover(param); juce::Button::mouseEnter(e); }
+
+void SwitchCell::Latch::paintButton(juce::Graphics& g, bool highlighted, bool down) {
+    const auto& t = owner.theme;
+    const bool on = getToggleState();
+    const auto area = getLocalBounds().toFloat().reduced(1.0f).translated(0.0f, down ? 1.0f : 0.0f);
+    if (on) { g.setColour(t.text); g.fillRect(area); }
+    else { g.setColour(highlighted ? t.text : t.line); g.drawRect(area, 1.5f); }
+    g.setFont(owner.legendFont());
+    g.setColour(on ? t.bg : t.muted);
+    g.drawText(on ? "ON" : "OFF", area, juce::Justification::centred, false);
+    if (hasKeyboardFocus(false)) { g.setColour(t.accent); g.drawRect(getLocalBounds().toFloat(), 2.0f); }
+}
+
 // ------------------------------------------------------------------------------------- header button
 
 HeaderButton::HeaderButton(DarkCreaturesEditor& editor, const juce::String& title, const char* svg, int svgSize)
@@ -202,6 +239,7 @@ DarkCreaturesEditor::DarkCreaturesEditor(DarkCreaturesProcessor& p) : juce::Audi
 
     for (int i = 0; i < P_COUNT; ++i) {
         if (kParams[i].kind == kToggle) addAndMakeVisible(powers.add(new PowerButton(*this, i)));
+        else if (kParams[i].kind == kSwitch) addAndMakeVisible(switches.add(new SwitchCell(*this, i)));
         else addAndMakeVisible(cells.add(new KnobCell(*this, i)));
     }
 
@@ -229,7 +267,7 @@ DarkCreaturesEditor::DarkCreaturesEditor(DarkCreaturesProcessor& p) : juce::Audi
     applyTheme();
     timerCallback();
     setResizable(false, false);
-    setSize(kMargin * 2 + 15 * kCellW + 2 * kGroupGap, kHeaderH + 4 * kRowH + 3 * kRowGap + 20 + kMargin);
+    setSize(kMargin * 2 + 16 * kCellW + 2 * kGroupGap, kHeaderH + 4 * kRowH + 3 * kRowGap + 20 + kMargin);
     startTimerHz(15);
 }
 
@@ -317,6 +355,19 @@ void DarkCreaturesEditor::showPatchMenu() {
     });
 }
 
+juce::Component* DarkCreaturesEditor::cellFor(int param) const {
+    for (auto* c : cells) if (c->param == param) return c;
+    for (auto* c : switches) if (c->param == param) return c;
+    return nullptr;
+}
+
+juce::String DarkCreaturesEditor::valueTextFor(int param) const {
+    for (auto* c : cells) if (c->param == param) return c->valueText();
+    for (auto* c : switches) if (c->param == param) return c->button.getToggleState() ? "ON" : "OFF";
+    for (auto* b : powers) if (b->param == param) return b->getToggleState() ? "ON" : "OFF";
+    return {};
+}
+
 void DarkCreaturesEditor::setHover(int param) { if (hover != param) { hover = param; repaint(0, 0, getWidth(), kHeaderH); } }
 
 void DarkCreaturesEditor::timerCallback() {
@@ -324,12 +375,13 @@ void DarkCreaturesEditor::timerCallback() {
     const int learn = proc.learningParam(), voices = proc.voicesActive.load();
     const int cc = hover >= 0 ? proc.ccForParam(hover) : -1;
     juce::String value;
-    if (hover >= 0) for (auto* c : cells) if (c->param == hover) value = c->valueText();
+    if (hover >= 0) value = valueTextFor(hover);
     // dim the knobs of any effect that is switched off
     for (auto* b : powers) {
         const float alpha = b->getToggleState() ? 1.0f : 0.45f;
-        for (auto* c : cells)
-            if (juce::String(kParams[c->param].group) == kParams[b->param].group && std::abs(c->getAlpha() - alpha) > 0.01f) c->setAlpha(alpha);
+        for (int i = 0; i < P_COUNT; ++i)
+            if (juce::String(kParams[i].group) == kParams[b->param].group)
+                if (auto* c = cellFor(i)) if (std::abs(c->getAlpha() - alpha) > 0.01f) c->setAlpha(alpha);
     }
     if (patchButton->text != proc.patchName()) { patchButton->text = proc.patchName(); patchButton->repaint(); }
     if (learn != shownLearn) { shownLearn = learn; repaint(); }
@@ -350,7 +402,7 @@ void DarkCreaturesEditor::layoutPanel() {
             const juce::String name(kRows[row][gi]);
             Group grp; grp.name = name; grp.accent = name == "TANGENT";
             int count = 0;
-            for (auto* c : cells) if (name == kParams[c->param].group) {
+            for (int i = 0; i < P_COUNT; ++i) if (name == kParams[i].group) if (auto* c = cellFor(i)) {
                 c->setBounds(x + count * kCellW, y + kGroupHeadH, kCellW, kCellH);
                 ++count;
             }
@@ -392,7 +444,7 @@ void DarkCreaturesEditor::paint(juce::Graphics& g) {
     } else if (hover >= 0) {
         const int cc = proc.ccForParam(hover);
         juce::String value;
-        for (auto* c : cells) if (c->param == hover) value = c->valueText();
+        value = valueTextFor(hover);
         g.setColour(theme.text);
         g.drawText(juce::String(kParams[hover].name).toUpperCase(), readoutX, 18, 170, 20, juce::Justification::centredLeft, true);
         g.drawText(value, readoutX + 178, 18, 84, 20, juce::Justification::centredLeft, true);

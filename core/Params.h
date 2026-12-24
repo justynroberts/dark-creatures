@@ -12,6 +12,7 @@ enum Param {
     pAmpA, pAmpD, pAmpS, pAmpR,
     pModA, pModD, pModS, pModR,
     pLfoRate, pLfoCutoff, pLfoTangent,
+    pRoamAmt, pRoamRate,
     pVolume, pWidth,
     // effects
     pDriveOn, pDriveAmt, pDriveTone,
@@ -21,13 +22,13 @@ enum Param {
     pChorusOn, pChorusDepth, pChorusRate, pChorusMix,
     pPhaserOn, pPhaserRate, pPhaserDepth, pPhaserMix,
     pDelayOn, pDelayTime, pDelayFeedback, pDelayMix,
-    pReverbOn, pReverbSize, pReverbDamp, pReverbMix,
+    pReverbOn, pReverbSize, pReverbDamp, pReverbShimmer, pReverbMix, pReverbFreeze,
     pNoiseOn, pNoiseHiss, pNoiseCrackle,
     pPumpOn, pPumpDepth, pPumpDiv,
     P_COUNT
 };
 
-enum Kind { kKnob, kToggle, kChoice };
+enum Kind { kKnob, kToggle, kChoice, kSwitch }; // kToggle = section power, kSwitch = latch inside a section
 
 struct ParamDef {
     const char* id;      // stable identifier saved in sessions: never rename
@@ -61,19 +62,22 @@ inline const ParamDef kParams[P_COUNT] = {
     {"tCutoff",     "T CUTOFF","Tangent: Cutoff",    "TANGENT", -2.0f,   2.0f,     0.6f,   0, "",   kKnob,  -1},
     {"tReso",       "T RESO",  "Tangent: Resonance", "TANGENT", -2.0f,   2.0f,     0.0f,   0, "",   kKnob,  -1},
 
-    {"ampA",        "ATTACK",  "Amp Attack",         "AMP",     0.001f,  5.0f,     0.006f, 0.3f, "s", kKnob, 73},
-    {"ampD",        "DECAY",   "Amp Decay",          "AMP",     0.01f,   8.0f,     0.9f,   0.8f, "s", kKnob, -1},
+    {"ampA",        "ATTACK",  "Amp Attack",         "AMP",     0.001f,  20.0f,     0.006f, 0.3f, "s", kKnob, 73},
+    {"ampD",        "DECAY",   "Amp Decay",          "AMP",     0.01f,   30.0f,     0.9f,   0.8f, "s", kKnob, -1},
     {"ampS",        "SUSTAIN", "Amp Sustain",        "AMP",     0.0f,    1.0f,     0.55f,  0, "",   kKnob,  -1},
-    {"ampR",        "RELEASE", "Amp Release",        "AMP",     0.01f,   8.0f,     0.6f,   0.8f, "s", kKnob, 72},
+    {"ampR",        "RELEASE", "Amp Release",        "AMP",     0.01f,   30.0f,     0.6f,   0.8f, "s", kKnob, 72},
 
-    {"modA",        "ATTACK",  "Mod Attack",         "MOD",     0.001f,  5.0f,     0.004f, 0.3f, "s", kKnob, -1},
-    {"modD",        "DECAY",   "Mod Decay",          "MOD",     0.01f,   8.0f,     0.7f,   0.8f, "s", kKnob, -1},
+    {"modA",        "ATTACK",  "Mod Attack",         "MOD",     0.001f,  20.0f,     0.004f, 0.3f, "s", kKnob, -1},
+    {"modD",        "DECAY",   "Mod Decay",          "MOD",     0.01f,   30.0f,     0.7f,   0.8f, "s", kKnob, -1},
     {"modS",        "SUSTAIN", "Mod Sustain",        "MOD",     0.0f,    1.0f,     0.15f,  0, "",   kKnob,  -1},
-    {"modR",        "RELEASE", "Mod Release",        "MOD",     0.01f,   8.0f,     0.5f,   0.8f, "s", kKnob, -1},
+    {"modR",        "RELEASE", "Mod Release",        "MOD",     0.01f,   30.0f,     0.5f,   0.8f, "s", kKnob, -1},
 
-    {"lfoRate",     "RATE",    "LFO Rate",           "LFO",     0.05f,   20.0f,    0.6f,   2.0f, "Hz", kKnob, -1},
+    {"lfoRate",     "RATE",    "LFO Rate",           "LFO",     0.01f,   20.0f,    0.6f,   2.0f, "Hz", kKnob, -1},
     {"lfoCutoff",   "TO CUT",  "LFO to Cutoff",      "LFO",     0.0f,    1.0f,     0.0f,   0, "",   kKnob,  -1},
     {"lfoTangent",  "TO TAN",  "LFO to Tangents",    "LFO",     0.0f,    1.0f,     0.0f,   0, "",   kKnob,  1},
+
+    {"roamAmt",     "AMOUNT",  "Tangent Roam Amount","ROAM",    0.0f,    1.0f,     0.0f,   0, "",   kKnob,  -1},
+    {"roamRate",    "RATE",    "Tangent Roam Rate",  "ROAM",    0.01f,   1.0f,     0.07f,  0.1f, "Hz", kKnob, -1},
 
     {"volume",      "VOLUME",  "Volume",             "OUT",     -36.0f,  6.0f,     -6.0f,  0, "dB", kKnob, 7},
     {"width",       "WIDTH",   "Stereo Width",       "OUT",     0.0f,    2.0f,     1.0f,   0, "",   kKnob,  -1},
@@ -113,7 +117,9 @@ inline const ParamDef kParams[P_COUNT] = {
     {"reverbOn",    "REVERB",  "Reverb On",          "REVERB",  0, 1, 1, 0, "", kToggle, -1},
     {"reverbSize",  "SIZE",    "Reverb Size",        "REVERB",  0.0f,    1.0f,     0.55f,  0, "",   kKnob,  -1},
     {"reverbDamp",  "DAMP",    "Reverb Damping",     "REVERB",  0.0f,    1.0f,     0.6f,   0, "",   kKnob,  -1},
+    {"reverbShimmer","SHIMMER","Reverb Shimmer",     "REVERB",  0.0f,    1.0f,     0.0f,   0, "",   kKnob,  -1},
     {"reverbMix",   "MIX",     "Reverb Mix",         "REVERB",  0.0f,    1.0f,     0.2f,   0, "",   kKnob,  91},
+    {"reverbFreeze","FREEZE",  "Reverb Freeze",      "REVERB",  0, 1, 0, 0, "", kSwitch, 66},
 
     {"noiseOn",     "NOISE",   "Noise On",           "NOISE",   0, 1, 0, 0, "", kToggle, -1},
     {"noiseHiss",   "HISS",    "Noise Hiss",         "NOISE",   0.0f,    1.0f,     0.25f,  0, "",   kKnob,  -1},
