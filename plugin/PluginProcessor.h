@@ -55,6 +55,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<bool> darkTheme{true};
     std::atomic<int> voicesActive{0};
+    const darkcreatures::Synth& engine() const { return synth; } // display taps only
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();

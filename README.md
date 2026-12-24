@@ -51,6 +51,13 @@ Pitch has no tangent on purpose: that derivative grows without limit over time.
 
 **ROAM** sets the five voice tangents drifting. Each one fades in and out and moves across the stereo field on its own slow clock, so a held chord keeps changing without you touching anything. AMOUNT is how far they wander, RATE is how fast (down to one cycle every 100 seconds).
 
+## Display
+
+The strip under the header has two parts.
+
+- **Scope.** Two traces locked to the lowest note you're holding, about three cycles wide: the body in white (or ink, in the light theme) and the sum of the voice tangents in amber. It's tapped before the effects, so it shows the synthesis and not the reverb. Chords tuned in equal temperament drift slowly on screen, because their notes really do slide against each other.
+- **Tangent field.** One bar per voice tangent (I index, F feedback, C cutoff, R resonance, B blend). Left to right is where it sits in the stereo image, height is its level, and a hollow bar means the level is negative. With ROAM up you can watch them wander.
+
 ## Patches
 
 61 factory patches in eight groups: Keys, Pads, Bass, Leads, Plucks, Textures, Soundscapes and Tangents (built around the newer tangent controls). The Soundscapes are slow: hold a chord and give them ten seconds. All are level-matched, so stepping through them doesn't jump in volume.
@@ -103,6 +110,7 @@ tests/     core_tests.cpp: tangents checked against finite differences, stabilit
            plugin_tests.cpp: notes, CC control, MIDI learn and state save/restore through the real processor
 tools/     render_demo.cpp: renders a WAV through the real engine without a DAW
            make_presets.py: the factory patch list, generates core/Presets.h
+           snapshot.cpp: renders the panel to PNG in both themes while a patch plays
 assets/    Barlow Condensed (SIL OFL) and four Phosphor icons (MIT)
 ```
 

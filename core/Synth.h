@@ -9,6 +9,7 @@
 #include "Params.h"
 #include <algorithm>
 #include <cmath>
+#include <atomic>
 #include <cstdint>
 
 namespace darkcreatures {
@@ -74,6 +75,7 @@ struct VoiceCtl {
 class Voice {
 public:
     int note = -1;
+    float period = 100.0f;  // carrier period in samples, for the display
     bool held = false;      // key is physically down
     bool sustained = false; // kept alive by the pedal
     uint32_t age = 0;
@@ -102,7 +104,9 @@ public:
     }
 
     // Renders n (<= kChunk) samples, adding into L and R.
-    void render(const VoiceCtl& c, float* L, float* R, int n) {
+    // scopeBody / scopeTan receive this voice's body and tangent signals for the display.
+    // wrapAt (optional) is set to the sample index where the carrier started a new cycle.
+    void render(const VoiceCtl& c, float* L, float* R, int n, float* scopeBody, float* scopeTan, int* wrapAt) {
         // slow random pitch drift, a few cents
         driftTarget += 0.02f * (rng.next() - driftTarget);
         driftVal += 0.05f * (driftTarget - driftVal);
@@ -114,6 +118,7 @@ public:
         const float semis = (float)(note - 69) + c.bend + cents * 0.01f;
         const float freq = 440.0f * std::pow(2.0f, semis / 12.0f);
         const float inc = std::min(0.45f, freq / sr);
+        period = 1.0f / inc;
         const float incM = std::min(0.45f, inc * c.ratio);
 
         const float oct = c.keyTrack * (float)(note - 60) / 12.0f + c.envCutoff * 5.0f * e + c.lfoCutoff * 2.0f * c.lfo;
@@ -137,7 +142,7 @@ public:
             const Dual M = Dual::knob(c.mix, 4);      // osc blend: 0 = FM, 1 = saw
 
             pm += incM; if (pm >= 1.0f) pm -= 1.0f;
-            pc += inc;  if (pc >= 1.0f) pc -= 1.0f;
+            pc += inc;  if (pc >= 1.0f) { pc -= 1.0f; if (wrapAt) *wrapAt = i; }
             ps += inc;  if (ps >= 1.0f) ps -= 1.0f;
 
             Dual m = sin(B * ((m1 + m2) * 0.5f) + kTwoPi * pm);
@@ -164,6 +169,8 @@ public:
             const float a = amp.tick();
             L[i] += softClip(body + tanL) * a * gainL;
             R[i] += softClip(body + tanR) * a * gainR;
+            scopeBody[i] += body * a;
+            scopeTan[i] += 0.5f * (tanL + tanR) * a;
         }
         // keep the recursive states out of denormal territory
         ic1.v += 1.0e-20f; ic2.v += 1.0e-20f;
@@ -194,6 +201,8 @@ public:
         for (int i = 0; i < kMaxVoices; ++i) voices[i].prepare(sr, 0x9e3779b9u * (uint32_t)(i + 1));
         smoothCoef = 1.0f - std::exp(-(float)kChunk / (0.012f * sr));
         primed = false; lfoPhase = 0.0f; bend = 0.0f; pedal = false;
+        for (int i = 0; i < kScopeSize; ++i) { scopeBody[i].store(0.0f); scopeTan[i].store(0.0f); }
+        scopeWrite.store(0); scopeTrig.store(0); scopePeriod.store(0.0f);
     }
 
     void setParams(const float* params) { for (int i = 0; i < P_COUNT; ++i) p[i] = params[i]; }
@@ -222,6 +231,34 @@ public:
     void allNotesOff() { for (auto& x : voices) if (x.active()) x.release(); pedal = false; }
     int activeVoices() const { int n = 0; for (auto& x : voices) if (x.active()) ++n; return n; }
 
+    // ---- display taps: safe to call from the UI thread while audio is running ----
+    static constexpr int kScopeSize = 16384, kScopeMax = 4096;
+
+    // Copies about three cycles of the lowest note, starting on a cycle boundary, into body[] and tan[].
+    // Returns the number of samples written (at most maxSamples, which must be <= kScopeMax).
+    int readScope(float* body, float* tan, int maxSamples) const {
+        const uint64_t w = scopeWrite.load(std::memory_order_acquire);
+        const double period = (double)scopePeriod.load(std::memory_order_relaxed);
+        const uint64_t trig = scopeTrig.load(std::memory_order_relaxed);
+        int span = std::min(maxSamples, 1024);
+        uint64_t start = w > (uint64_t)span ? w - (uint64_t)span : 0;
+        if (period > 2.0 && w > 0) {
+            span = std::max(64, std::min(maxSamples, (int)(3.0 * period)));
+            // step whole cycles from the last cycle start so the window ends just before the write position
+            const double cycles = std::ceil(((double)trig + (double)span - (double)w) / period);
+            const double s = (double)trig - cycles * period;
+            if (s >= 0.0 && (double)w - s < (double)(kScopeSize - 64)) start = (uint64_t)(s + 0.5);
+        }
+        for (int i = 0; i < span; ++i) {
+            body[i] = scopeBody[(start + (uint64_t)i) & (kScopeSize - 1)].load(std::memory_order_relaxed);
+            tan[i] = scopeTan[(start + (uint64_t)i) & (kScopeSize - 1)].load(std::memory_order_relaxed);
+        }
+        return span;
+    }
+    // Where each voice tangent currently sits: signed level, and pan from 0 (left) to 1 (right).
+    float tangentLevel(int j) const { return viewLevel[j].load(std::memory_order_relaxed); }
+    float tangentPan(int j) const { return viewPan[j].load(std::memory_order_relaxed); }
+
     // Writes n samples of stereo audio (overwrites L and R).
     void render(float* L, float* R, int n) {
         std::fill(L, L + n, 0.0f);
@@ -231,7 +268,19 @@ public:
         while (done < n) {
             const int len = std::min(kChunk, n - done);
             updateControl(len);
-            for (auto& x : voices) if (x.active()) x.render(ctl, L + done, R + done, len);
+            // The lowest sounding note sets the scope's time base, so chords stay still on screen.
+            Voice* trigger = nullptr;
+            for (auto& x : voices) if (x.active() && (!trigger || x.note < trigger->note)) trigger = &x;
+            float sb[kChunk] = {}, st[kChunk] = {};
+            int wrap = -1;
+            for (auto& x : voices) if (x.active()) x.render(ctl, L + done, R + done, len, sb, st, &x == trigger ? &wrap : nullptr);
+            const uint64_t w = scopeWrite.load(std::memory_order_relaxed);
+            for (int i = 0; i < len; ++i) {
+                scopeBody[(w + (uint64_t)i) & (kScopeSize - 1)].store(sb[i], std::memory_order_relaxed);
+                scopeTan[(w + (uint64_t)i) & (kScopeSize - 1)].store(st[i], std::memory_order_relaxed);
+            }
+            if (trigger && wrap >= 0) { scopeTrig.store(w + (uint64_t)wrap, std::memory_order_relaxed); scopePeriod.store(trigger->period, std::memory_order_relaxed); }
+            scopeWrite.store(w + (uint64_t)len, std::memory_order_release);
             done += len;
         }
     }
@@ -265,6 +314,8 @@ private:
             ctl.tl[j] = tl[j] * tanMod * level;
             ctl.wl[j] = 1.4142136f * std::cos(theta);
             ctl.wr[j] = 1.4142136f * std::sin(theta);
+            viewLevel[j].store(ctl.tl[j], std::memory_order_relaxed);
+            viewPan[j].store(theta / 1.5707963f, std::memory_order_relaxed);
         }
         ctl.drift = p[pDrift]; ctl.keyTrack = p[pKeyTrack];
         ctl.envCutoff = p[pEnvCutoff]; ctl.envIndex = p[pEnvIndex];
@@ -279,6 +330,9 @@ private:
     float roamLvl[NT] = {0.10f, 0.55f, 0.80f, 0.30f, 0.65f}, roamPan[NT] = {0.00f, 0.50f, 0.25f, 0.75f, 0.40f};
     bool primed = false, pedal = false;
     uint32_t clock = 0;
+    std::atomic<float> scopeBody[kScopeSize], scopeTan[kScopeSize];
+    std::atomic<uint64_t> scopeWrite{0}, scopeTrig{0};
+    std::atomic<float> scopePeriod{0.0f}, viewLevel[NT], viewPan[NT];
     VoiceCtl ctl{};
     Voice voices[kMaxVoices];
 };

@@ -5,6 +5,7 @@ using namespace darkcreatures;
 
 namespace {
 // Panel grid, in pixels. Everything sits on a 4 px base.
+constexpr int kScopeH = 104; // display strip under the header
 constexpr int kMargin = 24, kHeaderH = 56, kCellW = 64, kCellH = 76, kGroupHeadH = 24, kRowGap = 16, kGroupGap = 20;
 constexpr int kRowH = kGroupHeadH + kCellH;
 
@@ -230,6 +231,80 @@ void PanelLook::drawButtonBackground(juce::Graphics& g, juce::Button& b, const j
     }
 }
 
+// ------------------------------------------------------------------------------------------ scope
+
+ScopeView::ScopeView(DarkCreaturesEditor& editor) : owner(editor) {
+    setTitle("Oscilloscope and tangent field");
+    setInterceptsMouseClicks(false, false);
+    startTimerHz(30);
+}
+
+void ScopeView::timerCallback() {
+    const auto& synth = owner.proc.engine();
+    count = synth.readScope(body, tan, Synth::kScopeMax);
+    float peak = 0.02f;
+    for (int i = 0; i < count; ++i) peak = juce::jmax(peak, std::abs(body[i]), std::abs(tan[i]));
+    gain += 0.25f * (0.9f / peak - gain); // settle on a scale instead of jumping every frame
+    for (int j = 0; j < NT; ++j) { level[j] = synth.tangentLevel(j); pan[j] = synth.tangentPan(j); }
+    repaint();
+}
+
+void ScopeView::paint(juce::Graphics& g) {
+    const auto& t = owner.theme;
+    auto area = getLocalBounds().toFloat();
+    auto field = area.removeFromRight(300.0f);
+    area.removeFromRight(40.0f);
+
+    // ---- scope: body in the text colour, the sum of the tangents in amber
+    const float mid = area.getCentreY(), half = area.getHeight() * 0.5f - 12.0f;
+    g.setColour(t.hairline);
+    g.fillRect(area.getX(), mid, area.getWidth(), 1.0f);
+    for (int k = 0; k <= 3; ++k) { // one tick per cycle of the lowest note
+        const float x = area.getX() + area.getWidth() * (float)k / 3.0f;
+        g.fillRect(juce::jmin(x, area.getRight() - 1.0f), mid - 4.0f, 1.0f, 9.0f);
+    }
+    if (count > 1) {
+        juce::Path pb, pt;
+        const float step = area.getWidth() / (float)(count - 1);
+        for (int i = 0; i < count; ++i) {
+            const float x = area.getX() + step * (float)i;
+            const float yb = mid - juce::jlimit(-1.0f, 1.0f, body[i] * gain) * half;
+            const float yt = mid - juce::jlimit(-1.0f, 1.0f, tan[i] * gain) * half;
+            if (i == 0) { pb.startNewSubPath(x, yb); pt.startNewSubPath(x, yt); } else { pb.lineTo(x, yb); pt.lineTo(x, yt); }
+        }
+        g.setColour(t.text);
+        g.strokePath(pb, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved));
+        g.setColour(t.accent);
+        g.strokePath(pt, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved));
+    }
+    g.setFont(owner.legendFont());
+    g.setColour(t.text);
+    g.drawText("BODY", (int)area.getX() + 4, 0, 40, 14, juce::Justification::centredLeft, false);
+    g.setColour(t.accent);
+    g.drawText("TANGENTS", (int)area.getX() + 48, 0, 70, 14, juce::Justification::centredLeft, false);
+
+    // ---- tangent field: one bar per voice tangent, placed by pan, sized by level (hollow when negative)
+    static const char* const letters[NT] = {"I", "F", "C", "R", "B"};
+    const float base = field.getBottom() - 16.0f, top = field.getY() + 28.0f, inner = field.getWidth() - 40.0f;
+    g.setColour(t.muted);
+    g.drawText("TANGENT FIELD", (int)field.getX(), 0, 120, 14, juce::Justification::centredLeft, false);
+    g.drawText("L", (int)field.getX(), (int)base - 6, 12, 14, juce::Justification::centredLeft, false);
+    g.drawText("R", (int)field.getRight() - 12, (int)base - 6, 12, 14, juce::Justification::centredRight, false);
+    g.setColour(t.hairline);
+    g.fillRect(field.getX() + 16.0f, base, field.getWidth() - 32.0f, 1.0f);
+    g.fillRect(field.getCentreX(), base - 3.0f, 1.0f, 7.0f);
+    for (int j = 0; j < NT; ++j) {
+        const float mag = juce::jmin(1.0f, std::abs(level[j])); // full height at a tangent level of 1
+        const float x = field.getX() + 20.0f + inner * juce::jlimit(0.0f, 1.0f, pan[j]) + (float)(j - 2) * 7.0f;
+        const float h = juce::jmax(2.0f, mag * (base - top));
+        const juce::Rectangle<float> bar(x - 2.0f, base - h, 4.0f, h);
+        g.setColour(mag > 0.005f ? t.accent : t.line);
+        if (level[j] < 0.0f) g.drawRect(bar, 1.0f); else g.fillRect(bar);
+        g.setColour(t.muted);
+        g.drawText(letters[j], (int)x - 6, (int)(base - h) - 14, 12, 12, juce::Justification::centred, false);
+    }
+}
+
 // ----------------------------------------------------------------------------------------- editor
 
 DarkCreaturesEditor::DarkCreaturesEditor(DarkCreaturesProcessor& p) : juce::AudioProcessorEditor(&p), proc(p) {
@@ -267,7 +342,9 @@ DarkCreaturesEditor::DarkCreaturesEditor(DarkCreaturesProcessor& p) : juce::Audi
     applyTheme();
     timerCallback();
     setResizable(false, false);
-    setSize(kMargin * 2 + 16 * kCellW + 2 * kGroupGap, kHeaderH + 4 * kRowH + 3 * kRowGap + 20 + kMargin);
+    scope = std::make_unique<ScopeView>(*this);
+    addAndMakeVisible(*scope);
+    setSize(kMargin * 2 + 16 * kCellW + 2 * kGroupGap, kHeaderH + kScopeH + 4 * kRowH + 3 * kRowGap + 20 + kMargin);
     startTimerHz(15);
 }
 
@@ -393,7 +470,8 @@ void DarkCreaturesEditor::resized() { layoutPanel(); }
 
 void DarkCreaturesEditor::layoutPanel() {
     groups.clear();
-    int y = kHeaderH;
+    scope->setBounds(kMargin, kHeaderH - 4, getWidth() - 2 * kMargin, kScopeH - 12);
+    int y = kHeaderH + kScopeH;
     fxZone = {};
     for (int row = 0; row < 4; ++row) {
         if (row == 2) { y += 20; fxZone = juce::Rectangle<int>(0, y - 12, getWidth(), getHeight() - (y - 12)); }

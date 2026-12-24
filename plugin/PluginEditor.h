@@ -99,6 +99,22 @@ private:
     DarkCreaturesEditor& owner;
 };
 
+// Display strip: a two-trace scope (body and tangents, locked to the lowest note) and the tangent field
+// (where each voice tangent sits between left and right, and how loud it is).
+class ScopeView : public juce::Component, private juce::Timer {
+public:
+    explicit ScopeView(DarkCreaturesEditor& editor);
+    void paint(juce::Graphics&) override;
+
+private:
+    void timerCallback() override;
+    DarkCreaturesEditor& owner;
+    float body[darkcreatures::Synth::kScopeMax] = {}, tan[darkcreatures::Synth::kScopeMax] = {};
+    float level[darkcreatures::NT] = {}, pan[darkcreatures::NT] = {};
+    int count = 0;
+    float gain = 1.0f;
+};
+
 class DarkCreaturesEditor : public juce::AudioProcessorEditor, private juce::Timer {
 public:
     explicit DarkCreaturesEditor(DarkCreaturesProcessor&);
@@ -136,6 +152,7 @@ private:
     juce::OwnedArray<SwitchCell> switches;
     juce::Array<Group> groups;
     juce::TextButton lightButton{"LIGHT"}, darkButton{"DARK"};
+    std::unique_ptr<ScopeView> scope;
     std::unique_ptr<HeaderButton> prevPatch, nextPatch, patchButton;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::Rectangle<int> fxZone;

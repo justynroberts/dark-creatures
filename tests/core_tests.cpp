@@ -287,7 +287,29 @@ static void testFxTangents() {
     }
 }
 
+// 8. The scope must show a steady picture: two reads taken at different moments should line up.
+static void testScope() {
+    float p[P_COUNT]; defaults(p);
+    p[pDrift] = 0; p[pLfoCutoff] = 0; p[pEnvCutoff] = 0; p[pEnvIndex] = 0; p[pAmpS] = 1; p[pFmRatio] = 1; p[pTCutoff] = 0.8f;
+    Synth s; s.prepare(44100.0); s.setParams(p);
+    for (int n : {45, 57}) s.noteOn(n, 0.8f); // octaves, so the picture should repeat exactly; lowest note is 110 Hz, about 401 samples
+    std::vector<float> L(512), R(512), b1(4096), t1(4096), b2(4096), t2(4096);
+    for (int i = 0; i < 200; ++i) s.render(L.data(), R.data(), 512);
+    const int n1 = s.readScope(b1.data(), t1.data(), 4096);
+    for (int i = 0; i < 37; ++i) s.render(L.data(), R.data(), 301); // an awkward amount later
+    const int n2 = s.readScope(b2.data(), t2.data(), 4096);
+    CHECK(n1 == n2 && n1 > 1100 && n1 < 1300, "scope span should be about three cycles of the lowest note, got %d and %d", n1, n2);
+    double ab = 0, aa = 0, bb = 0, tt = 0;
+    for (int i = 0; i < std::min(n1, n2); ++i) { ab += b1[(size_t)i] * b2[(size_t)i]; aa += b1[(size_t)i] * b1[(size_t)i]; bb += b2[(size_t)i] * b2[(size_t)i]; tt += t1[(size_t)i] * t1[(size_t)i]; }
+    const double corr = ab / std::sqrt(aa * bb + 1e-20);
+    std::printf("scope: %d samples per frame, frame-to-frame match %.3f\n", n1, corr);
+    CHECK(corr > 0.9, "scope picture is not steady (match %.3f)", corr);
+    CHECK(aa > 1e-3 && tt > 1e-4, "scope traces are empty");
+    CHECK(std::fabs(s.tangentPan(2) - 0.5f) < 1e-3f && std::fabs(s.tangentLevel(2) - 0.8f) < 0.05f, "tangent field readout is wrong");
+}
+
 int main() {
+    testScope();
     testFxTangents();
     testPatches();
     testShimmerAndFreeze();
