@@ -68,7 +68,9 @@ In signal order, each with its own power switch:
 
 DRIVE (saturation), CRUSH (bit depth and sample rate), RADIO (low and high cut), WOBBLE (tape wow and flutter), CHORUS, PHASER, DELAY (tape-style, pitch glides when you move TIME), REVERB (with SHIMMER and FREEZE), NOISE (hiss and vinyl crackle), PUMP (tempo-synced ducking), then WIDTH and VOLUME.
 
-SHIMMER feeds the reverb tail back into itself an octave higher, so tails rise and bloom. FREEZE holds whatever is in the reverb for as long as it stays on, while you carry on playing dry over the top; it's on CC 66 by default, so a second pedal works well. Reverb SIZE now reaches tails of around 25 seconds, and attack, decay and release go up to 20 or 30 seconds.
+The reverb is an eight-line feedback delay network: the input is smeared through allpass diffusers, the lines are cross-mixed so echoes multiply quickly, and each line's length drifts slowly so long tails stay smooth instead of ringing. SIZE runs from 0.3 seconds to 30.
+
+SHIMMER feeds the reverb tail back into itself an octave higher, so tails rise and bloom. FREEZE holds whatever is in the reverb for as long as it stays on, while you carry on playing dry over the top; it's on CC 66 by default, so a second pedal works well. Attack, decay and release go up to 20 or 30 seconds.
 
 ## MIDI control
 

@@ -151,7 +151,7 @@ static double tailLevel(Synth& s, FxChain& fx, double seconds) {
 }
 
 static void testShimmerAndFreeze() {
-    for (float size : {0.3f, 0.7f, 1.0f}) {
+    for (float size : {0.3f, 0.55f, 0.7f, 0.85f, 1.0f}) {
         float p[P_COUNT]; defaults(p);
         p[pReverbOn] = 1; p[pReverbSize] = size; p[pReverbShimmer] = 1.0f; p[pReverbMix] = 1.0f; p[pReverbDamp] = 0.0f; p[pAmpR] = 0.05f;
         Synth s; FxChain fx; s.prepare(44100.0); fx.prepare(44100.0); s.setParams(p); fx.setParams(p);
@@ -171,9 +171,14 @@ static void testShimmerAndFreeze() {
         Synth s2; FxChain fx2; s2.prepare(44100.0); fx2.prepare(44100.0); s2.setParams(q); fx2.setParams(q);
         s2.noteOn(57, 1.0f); tailLevel(s2, fx2, 3.0); s2.allNotesOff(); tailLevel(s2, fx2, 0.5);
         std::vector<float> L(44100), R(44100); s2.render(L.data(), R.data(), 44100); fx2.beginBlock(); fx2.process(L.data(), R.data(), 44100);
-        double re = 0, im = 0;
-        for (int i = 0; i < 44100; ++i) { const double w = 2.0 * 3.141592653589793 * 440.0 * i / 44100.0; re += L[(size_t)i] * std::cos(w); im += L[(size_t)i] * std::sin(w); }
+        double re = 0, im = 0, re1 = 0, im1 = 0;
+        for (int i = 0; i < 44100; ++i) {
+            const double w = 2.0 * 3.141592653589793 * 440.0 * i / 44100.0;
+            re += L[(size_t)i] * std::cos(w); im += L[(size_t)i] * std::sin(w);
+            re1 += L[(size_t)i] * std::cos(0.5 * w); im1 += L[(size_t)i] * std::sin(0.5 * w);
+        }
         octave[pass] = std::sqrt(re * re + im * im) / 44100.0;
+        if (pass == 1) std::printf("shimmer: octave sits at %.0f%% of the fundamental in the tail\n", 100.0 * std::sqrt(re * re + im * im) / std::sqrt(re1 * re1 + im1 * im1));
     }
     std::printf("shimmer: 440 Hz in the tail of a 220 Hz note, off %.6f, on %.6f\n", octave[0], octave[1]);
     CHECK(octave[1] > 5.0 * octave[0] && octave[1] > 1.0e-4, "shimmer adds no octave (%.6f vs %.6f)", octave[1], octave[0]);
@@ -255,13 +260,19 @@ static void testFxTangents() {
         std::printf("fx tangent wobble: mismatch %.4f  (tangent/effect rms %.2f)\n", rms(diff) / rms(tan), rms(tan) / rms(a));
         CHECK(rms(diff) / rms(tan) < 0.1, "wobble tangent mismatch %.4f", rms(diff) / rms(tan));
     }
-    { // reverb size: the comb's tangent against a perturbed feedback
-        Comb a, b; a.prepare(1116); b.prepare(1116); Rng r; r.s = 5;
-        std::vector<float> diff(44100), tan(44100); const float eps = 1.0e-3f;
-        for (int i = 0; i < 44100; ++i) {
-            const float x = i < 2000 ? r.next() : 0.0f; float ta = 0, tb = 0;
-            const float ya = a.process(x, 0.9f, 0.2f, 1.0f, ta), yb = b.process(x, 0.9f + eps, 0.2f, 1.0f, tb);
-            tan[(size_t)i] = ta; diff[(size_t)i] = (yb - ya) / eps - ta;
+    { // reverb size: the network's tangent against a slightly longer decay time
+        auto coefs = [](FdnReverb& r, float rt) {
+            FdnReverb::Coefs c; const float alpha = 6.9078f / (rt * 44100.0f);
+            for (int k = 0; k < FdnReverb::N; ++k) { const float len = (float)r.lineLength(k); c.g[k] = std::exp(-alpha * len); c.seed[k] = alpha * len * c.g[k]; }
+            c.damp = 0.5f; c.mod = 6.0f; c.inGain = 1.0f; return c;
+        };
+        FdnReverb a, b; a.prepare(44100.0f); b.prepare(44100.0f); Rng r; r.s = 5;
+        const float eps = 2.0e-3f; const auto ca = coefs(a, 2.0f), cb = coefs(b, 2.0f * std::exp(eps));
+        std::vector<float> diff(88200), tan(88200);
+        for (int i = 0; i < 88200; ++i) {
+            const float x = i < 4000 ? r.next() : 0.0f; float oa[4], ob[4];
+            a.process(x, x, ca, oa); b.process(x, x, cb, ob);
+            tan[(size_t)i] = oa[2]; diff[(size_t)i] = (ob[0] - oa[0]) / eps - oa[2];
         }
         std::printf("fx tangent size:   mismatch %.4f\n", rms(diff) / rms(tan));
         CHECK(rms(diff) / rms(tan) < 0.02, "reverb size tangent mismatch %.4f", rms(diff) / rms(tan));
