@@ -1,0 +1,90 @@
+# Dusky
+
+A lo-fi tangent synth by Fintonlabs. VST3, AU and standalone, macOS universal (Apple silicon and Intel).
+
+Dusky plays the usual sound of its patch (the "body") and, next to it, the sound of what each knob does to that patch (the "tangents"). The tangents are thin, nasal and a little unstable, which is why it suits lo-fi.
+
+![Dusky, dusk theme](docs/dusky-dusk.png)
+
+## Build
+
+You need Xcode (or the Xcode command line tools) and CMake (`brew install cmake`).
+
+```bash
+./build.sh
+```
+
+That fetches JUCE 8.0.9, builds everything in Release, runs the DSP tests, and installs:
+
+- `~/Library/Audio/Plug-Ins/VST3/Dusky.vst3`
+- `~/Library/Audio/Plug-Ins/Components/Dusky.component`
+
+The first build takes a few minutes because JUCE compiles too. Then rescan plugins in your DAW. If the AU doesn't show up, run `killall -9 AudioComponentRegistrar` and rescan.
+
+Already have JUCE checked out? `DUSKY_JUCE_PATH=/path/to/JUCE ./build.sh` skips the download.
+
+## How the sound works
+
+Each voice is a two-operator FM pair with feedback, blended with a saw, into a resonant low-pass filter. The whole voice is computed with dual numbers (`core/Dual.h`), so every sample carries its own derivative with respect to four knobs:
+
+| Knob | Tangent control | What you hear |
+|---|---|---|
+| FM index | T INDEX | The modulator ring-modulating the carrier: metallic, bell-like |
+| FM feedback | T FEEDBK | The grit that feedback adds, without the tone underneath |
+| Filter cutoff | T CUTOFF | A band of energy riding the cutoff, like a formant |
+| Filter resonance | T RESO | The ring of the filter on its own |
+
+BODY sets the level of the normal sound. Each tangent knob runs from -2 to +2: positive values push the patch further in that knob's direction than the knob itself can go, negative values pull the other way. Turn BODY down and the tangents up for the thinnest, most lo-fi tone.
+
+Pitch has no tangent on purpose: that derivative grows without limit over time.
+
+## Effects
+
+In signal order, each with its own power switch:
+
+DRIVE (saturation), CRUSH (bit depth and sample rate), RADIO (low and high cut), WOBBLE (tape wow and flutter), CHORUS, PHASER, DELAY (tape-style, pitch glides when you move TIME), REVERB, NOISE (hiss and vinyl crackle), PUMP (tempo-synced ducking), then WIDTH and VOLUME.
+
+## MIDI control
+
+Every one of the 63 parameters can be driven three ways:
+
+1. **MIDI learn.** Right-click any knob or power switch, choose "Learn MIDI CC", move a control on your device. Mappings are saved with the project and with presets. "Forget" and "Restore factory MIDI map" are in the same menu.
+2. **Host automation.** Every parameter is exposed to the DAW, so Ableton's own MIDI map and automation lanes work too.
+3. **Factory map.** These work out of the box:
+
+| CC | Parameter |
+|---|---|
+| 1 (mod wheel) | LFO to tangents |
+| 7 | Volume |
+| 71 | Filter resonance |
+| 72 | Amp release |
+| 73 | Amp attack |
+| 74 | Filter cutoff |
+| 91 | Reverb mix |
+| 93 | Chorus mix |
+
+Sustain pedal (CC 64), pitch bend (±2 semitones) and all-notes-off are handled directly. Hover a control to see its value and CC in the readout strip at the top.
+
+## Layout of the code
+
+```
+core/      DSP with no JUCE dependency: Dual.h, Params.h (the one parameter table), Synth.h, Fx.h
+plugin/    JUCE processor (parameters, MIDI learn, state) and editor (panel, light and dark themes)
+tests/     core_tests.cpp: tangents checked against finite differences, stability, voice handling, speed
+           plugin_tests.cpp: notes, CC control, MIDI learn and state save/restore through the real processor
+tools/     render_demo.cpp: renders a WAV through the real engine without a DAW
+assets/    Barlow Condensed (SIL OFL) and two Phosphor icons (MIT)
+```
+
+To add a parameter, add one line to the table in `core/Params.h`. The host parameter, the panel knob and MIDI learn all come from that table.
+
+## Design notes
+
+Panel direction: a tape four-track at dusk. Indigo panel, one amber accent reserved for the tangent strip, silk-screen style legends with a rule under each group. Typeface: Barlow Condensed. Icons: Phosphor, regular weight. Both themes (dusk and overcast) are designed separately and the choice is saved with the plugin state.
+
+## Licences
+
+- Dusky source: yours.
+- JUCE 8 is dual-licensed: AGPLv3, or a commercial licence from juce.com (free below their revenue limit). Check which applies before selling or distributing builds.
+- Barlow Condensed: SIL Open Font License 1.1 (`assets/BarlowCondensed-OFL.txt`).
+- Phosphor icons: MIT.

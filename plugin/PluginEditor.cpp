@@ -1,0 +1,353 @@
+#include "PluginEditor.h"
+#include "BinaryData.h"
+
+using namespace dusky;
+
+namespace {
+// Panel grid, in pixels. Everything sits on a 4 px base.
+constexpr int kMargin = 24, kHeaderH = 56, kCellW = 64, kCellH = 76, kGroupHeadH = 24, kRowGap = 16, kGroupGap = 20;
+constexpr int kRowH = kGroupHeadH + kCellH;
+
+const char* const kRows[4][5] = {
+    {"OSC", "FILTER", "TANGENT", nullptr, nullptr},
+    {"AMP", "MOD", "LFO", "OUT", nullptr},
+    {"DRIVE", "CRUSH", "RADIO", "WOBBLE", "CHORUS"},
+    {"PHASER", "DELAY", "REVERB", "NOISE", "PUMP"},
+};
+
+juce::String formatValue(const ParamDef& d, float v) {
+    const juce::String unit(d.unit);
+    if (d.kind == kChoice) return kPumpDivNames[juce::jlimit(0, 2, juce::roundToInt(v))];
+    if (unit == "Hz") {
+        if (v >= 1000.0f) return juce::String(v / 1000.0f, 2) + " kHz";
+        return (v < 10.0f ? juce::String(v, 2) : v < 100.0f ? juce::String(v, 1) : juce::String(juce::roundToInt(v))) + " Hz";
+    }
+    if (unit == "s") return v < 1.0f ? juce::String(juce::roundToInt(v * 1000.0f)) + " ms" : juce::String(v, 2) + " s";
+    if (unit == "ms") return juce::String(juce::roundToInt(v)) + " ms";
+    if (unit == "dB") return juce::String(v, 1) + " dB";
+    if (unit == "bit") return juce::String(v, 1) + " bit";
+    if (unit == "x") return juce::String(v, 2) + " x";
+    if (d.min < 0.0f) return (v > 0.004f ? "+" : "") + juce::String(v, 2);
+    return juce::String(v, 2);
+}
+} // namespace
+
+Theme Theme::dusk() {
+    return {juce::Colour(0xff232238), juce::Colour(0xff2b2a44), juce::Colour(0xff7a78a3), juce::Colour(0xff3f3d5e),
+            juce::Colour(0xffece8f4), juce::Colour(0xffb3b0cf), juce::Colour(0xfff0b04f)};
+}
+Theme Theme::overcast() {
+    return {juce::Colour(0xffe8e7f0), juce::Colour(0xffdcdbe8), juce::Colour(0xff7d7b99), juce::Colour(0xffc3c1d6),
+            juce::Colour(0xff1f1e33), juce::Colour(0xff4f4d69), juce::Colour(0xff8a4f00)};
+}
+
+// ---------------------------------------------------------------------------------------------- knob
+
+void KnobCell::LearnSlider::mouseDown(const juce::MouseEvent& e) {
+    menuDown = e.mods.isPopupMenu();
+    if (menuDown) { if (onContext) onContext(); return; }
+    juce::Slider::mouseDown(e);
+}
+void KnobCell::LearnSlider::mouseDrag(const juce::MouseEvent& e) { if (!menuDown) juce::Slider::mouseDrag(e); }
+void KnobCell::LearnSlider::mouseUp(const juce::MouseEvent& e) { if (!menuDown) juce::Slider::mouseUp(e); menuDown = false; }
+
+KnobCell::KnobCell(DuskyEditor& editor, int paramIndex) : param(paramIndex), owner(editor) {
+    const auto& d = kParams[param];
+    slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    slider.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
+    slider.setRotaryParameters(juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
+    slider.setTitle(d.name);
+    slider.setWantsKeyboardFocus(true);
+    slider.getProperties().set("accent", juce::String(d.group) == "TANGENT");
+    slider.getProperties().set("bipolar", d.min < 0.0f);
+    addAndMakeVisible(slider);
+    attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(owner.proc.apvts, d.id, slider);
+    slider.setDoubleClickReturnValue(true, d.def);
+    slider.onValueChange = [this] { repaint(); };
+    slider.onContext = [this] { owner.showLearnMenu(param, &slider); };
+    slider.addMouseListener(this, false);
+}
+
+void KnobCell::resized() { slider.setBounds((getWidth() - 40) / 2, 18, 40, 40); }
+
+juce::String KnobCell::valueText() const { return formatValue(kParams[param], (float)slider.getValue()); }
+
+void KnobCell::mouseEnter(const juce::MouseEvent&) { owner.setHover(param); }
+void KnobCell::mouseExit(const juce::MouseEvent&) { owner.setHover(-1); }
+
+void KnobCell::paint(juce::Graphics& g) {
+    const auto& t = owner.theme;
+    const bool learning = owner.proc.learningParam() == param;
+    g.setFont(owner.legendFont());
+    g.setColour(t.muted);
+    g.drawText(kParams[param].label, 0, 0, getWidth(), 16, juce::Justification::centred, false);
+    g.setFont(owner.valueFont());
+    g.setColour(learning ? t.accent : t.text);
+    g.drawText(learning ? juce::String("MOVE A CC") : valueText(), 0, 59, getWidth(), 16, juce::Justification::centred, false);
+}
+
+// --------------------------------------------------------------------------------------- power button
+
+PowerButton::PowerButton(DuskyEditor& editor, int paramIndex) : juce::Button(kParams[paramIndex].name), param(paramIndex), owner(editor) {
+    setClickingTogglesState(true);
+    setTitle(kParams[param].name);
+    setWantsKeyboardFocus(true);
+    attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(owner.proc.apvts, kParams[param].id, *this);
+}
+
+void PowerButton::mouseDown(const juce::MouseEvent& e) {
+    if (e.mods.isPopupMenu()) { owner.showLearnMenu(param, this); return; }
+    juce::Button::mouseDown(e);
+}
+void PowerButton::mouseEnter(const juce::MouseEvent& e) { owner.setHover(param); juce::Button::mouseEnter(e); }
+
+void PowerButton::paintButton(juce::Graphics& g, bool highlighted, bool down) {
+    const auto& t = owner.theme;
+    const bool on = getToggleState();
+    const auto colour = on ? t.text : t.muted.withAlpha(highlighted ? 1.0f : 0.75f);
+    auto area = getLocalBounds().toFloat();
+    owner.drawIcon(g, BinaryData::power_svg, BinaryData::power_svgSize, area.removeFromLeft(16.0f).withSizeKeepingCentre(16.0f, 16.0f).translated(0.0f, down ? 1.0f : 0.0f), colour);
+    g.setFont(owner.headFont());
+    g.setColour(colour);
+    g.drawText(kParams[param].label, area.withTrimmedLeft(6.0f), juce::Justification::centredLeft, false);
+    if (hasKeyboardFocus(false)) {
+        g.setColour(t.accent);
+        g.drawRect(getLocalBounds().toFloat(), 2.0f);
+    }
+}
+
+// ------------------------------------------------------------------------------------------ look
+
+void PanelLook::drawRotarySlider(juce::Graphics& g, int x, int y, int w, int h, float pos, float startAngle, float endAngle, juce::Slider& s) {
+    const auto& t = owner.theme;
+    const auto bounds = juce::Rectangle<float>((float)x, (float)y, (float)w, (float)h).reduced(3.0f);
+    const auto centre = bounds.getCentre();
+    const float radius = juce::jmin(bounds.getWidth(), bounds.getHeight()) * 0.5f;
+    const float angle = startAngle + pos * (endAngle - startAngle);
+    const bool accent = (bool)s.getProperties()["accent"], bipolar = (bool)s.getProperties()["bipolar"];
+    const bool hot = s.isMouseOverOrDragging() || s.hasKeyboardFocus(false);
+
+    // track
+    juce::Path track;
+    track.addCentredArc(centre.x, centre.y, radius, radius, 0.0f, startAngle, endAngle, true);
+    g.setColour(t.line.withAlpha(0.55f));
+    g.strokePath(track, juce::PathStrokeType(1.5f));
+
+    // value arc: from the left stop, or from twelve o'clock for bipolar controls
+    const float from = bipolar ? 0.5f * (startAngle + endAngle) : startAngle;
+    juce::Path value;
+    value.addCentredArc(centre.x, centre.y, radius, radius, 0.0f, juce::jmin(from, angle), juce::jmax(from, angle), true);
+    g.setColour(accent ? t.accent : t.text);
+    g.strokePath(value, juce::PathStrokeType(2.5f));
+
+    // pointer
+    const juce::Point<float> tip(centre.x + (radius - 2.0f) * std::sin(angle), centre.y - (radius - 2.0f) * std::cos(angle));
+    const juce::Point<float> tail(centre.x + radius * 0.35f * std::sin(angle), centre.y - radius * 0.35f * std::cos(angle));
+    g.setColour(hot ? t.text : t.text.withAlpha(0.85f));
+    g.drawLine(juce::Line<float>(tail, tip), 2.0f);
+
+    if (bipolar) { // centre detent tick
+        g.setColour(t.line);
+        g.drawLine(centre.x, bounds.getY() - 3.0f, centre.x, bounds.getY() + 1.0f, 1.5f);
+    }
+    if (s.hasKeyboardFocus(false)) {
+        g.setColour(t.accent);
+        g.drawEllipse(bounds.expanded(2.0f), 2.0f);
+    }
+}
+
+juce::Font PanelLook::getPopupMenuFont() { return owner.valueFont(); }
+juce::Font PanelLook::getTextButtonFont(juce::TextButton&, int) { return owner.legendFont(); }
+
+void PanelLook::drawButtonBackground(juce::Graphics& g, juce::Button& b, const juce::Colour&, bool highlighted, bool) {
+    const auto& t = owner.theme;
+    g.setColour(b.getToggleState() ? t.text : (highlighted ? t.surface : t.bg));
+    g.fillRect(b.getLocalBounds());
+    if (b.hasKeyboardFocus(false)) {
+        g.setColour(t.accent);
+        g.drawRect(b.getLocalBounds(), 2);
+    }
+}
+
+// ----------------------------------------------------------------------------------------- editor
+
+DuskyEditor::DuskyEditor(DuskyProcessor& p) : juce::AudioProcessorEditor(&p), proc(p) {
+    medium = juce::Typeface::createSystemTypefaceFor(BinaryData::BarlowCondensedMedium_ttf, BinaryData::BarlowCondensedMedium_ttfSize);
+    semibold = juce::Typeface::createSystemTypefaceFor(BinaryData::BarlowCondensedSemiBold_ttf, BinaryData::BarlowCondensedSemiBold_ttfSize);
+    setLookAndFeel(&look);
+
+    for (int i = 0; i < P_COUNT; ++i) {
+        if (kParams[i].kind == kToggle) addAndMakeVisible(powers.add(new PowerButton(*this, i)));
+        else addAndMakeVisible(cells.add(new KnobCell(*this, i)));
+    }
+
+    for (auto* b : {&lightButton, &darkButton}) {
+        b->setClickingTogglesState(true);
+        b->setRadioGroupId(1);
+        addAndMakeVisible(b);
+    }
+    lightButton.setConnectedEdges(juce::Button::ConnectedOnRight);
+    darkButton.setConnectedEdges(juce::Button::ConnectedOnLeft);
+    lightButton.setTitle("Light theme");
+    darkButton.setTitle("Dark theme");
+    (proc.darkTheme.load() ? darkButton : lightButton).setToggleState(true, juce::dontSendNotification);
+    lightButton.onClick = [this] { if (lightButton.getToggleState()) { proc.darkTheme.store(false); applyTheme(); } };
+    darkButton.onClick = [this] { if (darkButton.getToggleState()) { proc.darkTheme.store(true); applyTheme(); } };
+
+    applyTheme();
+    timerCallback();
+    setResizable(false, false);
+    setSize(kMargin * 2 + 15 * kCellW + 2 * kGroupGap, kHeaderH + 4 * kRowH + 3 * kRowGap + 20 + kMargin);
+    startTimerHz(15);
+}
+
+DuskyEditor::~DuskyEditor() { stopTimer(); setLookAndFeel(nullptr); }
+
+juce::Font DuskyEditor::legendFont() const { return juce::Font(juce::FontOptions(medium).withHeight(14.0f)).withExtraKerningFactor(0.06f); }
+juce::Font DuskyEditor::valueFont() const { return juce::Font(juce::FontOptions(medium).withHeight(16.0f)); }
+juce::Font DuskyEditor::headFont() const { return juce::Font(juce::FontOptions(semibold).withHeight(16.0f)).withExtraKerningFactor(0.08f); }
+juce::Font DuskyEditor::markFont() const { return juce::Font(juce::FontOptions(semibold).withHeight(32.0f)).withExtraKerningFactor(0.04f); }
+
+void DuskyEditor::drawIcon(juce::Graphics& g, const char* svg, int svgSize, juce::Rectangle<float> area, juce::Colour c) const {
+    // Phosphor icons use fill="currentColor": substitute the theme colour before parsing.
+    const auto text = juce::String::fromUTF8(svg, svgSize).replace("currentColor", "#" + c.toDisplayString(false));
+    if (auto xml = juce::XmlDocument::parse(text))
+        if (auto drawable = juce::Drawable::createFromSVG(*xml))
+            drawable->drawWithin(g, area, juce::RectanglePlacement::centred, c.getFloatAlpha());
+}
+
+void DuskyEditor::applyTheme() {
+    theme = proc.darkTheme.load() ? Theme::dusk() : Theme::overcast();
+    look.setColour(juce::PopupMenu::backgroundColourId, theme.surface);
+    look.setColour(juce::PopupMenu::textColourId, theme.text);
+    look.setColour(juce::PopupMenu::headerTextColourId, theme.muted);
+    look.setColour(juce::PopupMenu::highlightedBackgroundColourId, theme.accent);
+    look.setColour(juce::PopupMenu::highlightedTextColourId, theme.bg);
+    look.setColour(juce::TextButton::buttonColourId, theme.bg);
+    look.setColour(juce::TextButton::buttonOnColourId, theme.text);
+    look.setColour(juce::TextButton::textColourOffId, theme.muted);
+    look.setColour(juce::TextButton::textColourOnId, theme.bg);
+    look.setColour(juce::ComboBox::outlineColourId, theme.line);
+    sendLookAndFeelChange();
+    repaint();
+}
+
+void DuskyEditor::showLearnMenu(int param, juce::Component* target) {
+    juce::PopupMenu m;
+    m.setLookAndFeel(&look);
+    const int cc = proc.ccForParam(param);
+    m.addSectionHeader(kParams[param].name);
+    m.addItem(1, proc.learningParam() == param ? "Stop learning" : "Learn MIDI CC");
+    m.addItem(2, cc >= 0 ? "Forget CC " + juce::String(cc) : "Forget CC", cc >= 0);
+    m.addSeparator();
+    m.addItem(3, "Restore factory MIDI map");
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(target), [this, param](int choice) {
+        if (choice == 1) { if (proc.learningParam() == param) proc.cancelLearn(); else proc.beginLearn(param); }
+        if (choice == 2) proc.forgetParam(param);
+        if (choice == 3) proc.resetMidiMap();
+        repaint();
+    });
+}
+
+void DuskyEditor::setHover(int param) { if (hover != param) { hover = param; repaint(0, 0, getWidth(), kHeaderH); } }
+
+void DuskyEditor::timerCallback() {
+    // Repaint only when something shown in the header or a learning cell has changed.
+    const int learn = proc.learningParam(), voices = proc.voicesActive.load();
+    const int cc = hover >= 0 ? proc.ccForParam(hover) : -1;
+    juce::String value;
+    if (hover >= 0) for (auto* c : cells) if (c->param == hover) value = c->valueText();
+    // dim the knobs of any effect that is switched off
+    for (auto* b : powers) {
+        const float alpha = b->getToggleState() ? 1.0f : 0.45f;
+        for (auto* c : cells)
+            if (juce::String(kParams[c->param].group) == kParams[b->param].group && std::abs(c->getAlpha() - alpha) > 0.01f) c->setAlpha(alpha);
+    }
+    if (learn != shownLearn) { shownLearn = learn; repaint(); }
+    else if (cc != shownCc || voices != shownVoices || value != shownValue) repaint(0, 0, getWidth(), kHeaderH);
+    shownCc = cc; shownVoices = voices; shownValue = value;
+}
+
+void DuskyEditor::resized() { layoutPanel(); }
+
+void DuskyEditor::layoutPanel() {
+    groups.clear();
+    int y = kHeaderH;
+    fxZone = {};
+    for (int row = 0; row < 4; ++row) {
+        if (row == 2) { y += 20; fxZone = juce::Rectangle<int>(0, y - 12, getWidth(), getHeight() - (y - 12)); }
+        int x = kMargin;
+        for (int gi = 0; gi < 5 && kRows[row][gi] != nullptr; ++gi) {
+            const juce::String name(kRows[row][gi]);
+            Group grp; grp.name = name; grp.accent = name == "TANGENT";
+            int count = 0;
+            for (auto* c : cells) if (name == kParams[c->param].group) {
+                c->setBounds(x + count * kCellW, y + kGroupHeadH, kCellW, kCellH);
+                ++count;
+            }
+            grp.width = count * kCellW;
+            grp.header = {x, y, grp.width, kGroupHeadH - 6};
+            for (auto* b : powers) if (name == kParams[b->param].group) {
+                b->setBounds(x + 4, y - 1, grp.width - 12, kGroupHeadH - 6);
+                grp.hasToggle = true;
+            }
+            groups.add(grp);
+            x += grp.width + kGroupGap;
+        }
+        y += kRowH + kRowGap;
+    }
+    lightButton.setBounds(getWidth() - kMargin - 112, 16, 56, 24);
+    darkButton.setBounds(getWidth() - kMargin - 56, 16, 56, 24);
+}
+
+void DuskyEditor::paint(juce::Graphics& g) {
+    g.fillAll(theme.bg);
+    g.setColour(theme.surface);
+    g.fillRect(fxZone);
+
+    // wordmark and readout strip
+    g.setColour(theme.text);
+    g.setFont(markFont());
+    g.drawText("DUSKY", kMargin, 10, 120, 36, juce::Justification::centredLeft, false);
+    g.setFont(legendFont());
+    g.setColour(theme.muted);
+    g.drawText("TANGENT SYNTH", kMargin + 96, 22, 120, 16, juce::Justification::centredLeft, false);
+
+    const int learn = proc.learningParam();
+    const int readoutX = kMargin + 5 * kCellW + kGroupGap; // aligned with the FILTER column
+    g.setFont(valueFont());
+    if (learn >= 0) {
+        drawIcon(g, BinaryData::plugs_svg, BinaryData::plugs_svgSize, juce::Rectangle<float>((float)readoutX, 20.0f, 16.0f, 16.0f), theme.accent);
+        g.setColour(theme.accent);
+        g.drawText("LEARNING " + juce::String(kParams[learn].name).toUpperCase() + ": move a control on your MIDI device", readoutX + 24, 18, 500, 20, juce::Justification::centredLeft, true);
+    } else if (hover >= 0) {
+        const int cc = proc.ccForParam(hover);
+        juce::String value;
+        for (auto* c : cells) if (c->param == hover) value = c->valueText();
+        g.setColour(theme.text);
+        g.drawText(juce::String(kParams[hover].name).toUpperCase(), readoutX, 18, 190, 20, juce::Justification::centredLeft, true);
+        g.drawText(value, readoutX + 200, 18, 96, 20, juce::Justification::centredLeft, true);
+        g.setColour(theme.muted);
+        g.drawText(cc >= 0 ? "CC " + juce::String(cc) : juce::String("no CC, right-click to learn"), readoutX + 304, 18, 220, 20, juce::Justification::centredLeft, true);
+    } else {
+        g.setColour(theme.muted);
+        g.drawText(juce::String(proc.voicesActive.load()) + " / " + juce::String(kMaxVoices) + " voices", readoutX, 18, 200, 20, juce::Justification::centredLeft, true);
+    }
+    g.setColour(theme.hairline);
+    g.fillRect(kMargin, kHeaderH - 9, getWidth() - 2 * kMargin, 1);
+
+    // section legends with a rule beneath, like silk-screened panel groupings
+    for (const auto& grp : groups) {
+        if (!grp.hasToggle) {
+            g.setFont(headFont());
+            g.setColour(grp.accent ? theme.accent : theme.text);
+            g.drawText(grp.name, grp.header.withTrimmedLeft(4), juce::Justification::centredLeft, false);
+        }
+        g.setColour(grp.accent ? theme.accent : theme.hairline);
+        g.fillRect(grp.header.getX() + 4, grp.header.getBottom() + 1, grp.width - 12, grp.accent ? 2 : 1);
+    }
+
+    // theme switch outline
+    g.setColour(theme.line);
+    g.drawRect(lightButton.getBounds().getUnion(darkButton.getBounds()).expanded(1), 1);
+}
