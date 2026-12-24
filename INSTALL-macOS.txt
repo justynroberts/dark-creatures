@@ -1,0 +1,15 @@
+Dark Creatures for macOS (Apple silicon and Intel)
+
+1. Copy "Dark Creatures.vst3"      to  ~/Library/Audio/Plug-Ins/VST3/
+2. Copy "Dark Creatures.component" to  ~/Library/Audio/Plug-Ins/Components/
+   ("Dark Creatures.app" is the standalone version and can live anywhere.)
+
+3. These builds are not signed with an Apple Developer ID, so macOS quarantines them after download.
+   Clear that once, in Terminal:
+
+     xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Dark Creatures.vst3"
+     xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/"Dark Creatures.component"
+
+4. Rescan plugins in your DAW. If the Audio Unit does not appear, run
+     killall -9 AudioComponentRegistrar
+   and rescan.

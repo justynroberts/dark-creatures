@@ -1,0 +1,79 @@
+name: Build
+
+# Builds the macOS plugin (universal: Apple silicon and Intel) on every push to main,
+# on demand from the Actions tab, and attaches it to a release when a v* tag is pushed.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS (VST3, AU, Standalone)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache JUCE
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: juce-8.0.9-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: juce-8.0.9-${{ runner.os }}-
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release -j "$(sysctl -n hw.ncpu)"
+
+      - name: Test the DSP core
+        run: ctest --test-dir build -C Release -R core --output-on-failure
+
+      - name: Test the plugin (notes, MIDI learn, patches, state)
+        continue-on-error: true   # needs a GUI message loop, which hosted runners do not always provide
+        run: ctest --test-dir build -C Release -R plugin --output-on-failure
+
+      - name: Check the binaries are universal
+        run: |
+          lipo -archs "build/DarkCreatures_artefacts/Release/VST3/Dark Creatures.vst3/Contents/MacOS/Dark Creatures"
+          lipo -archs "build/DarkCreatures_artefacts/Release/AU/Dark Creatures.component/Contents/MacOS/Dark Creatures"
+
+      - name: Validate the Audio Unit
+        continue-on-error: true   # auval can be unavailable or slow to register plugins on hosted runners
+        run: |
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aumu DkCr Fnln
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          cd build/DarkCreatures_artefacts/Release
+          cp -R "VST3/Dark Creatures.vst3" "AU/Dark Creatures.component" "Standalone/Dark Creatures.app" "$GITHUB_WORKSPACE/dist/"
+          cd "$GITHUB_WORKSPACE"
+          cp INSTALL-macOS.txt dist/
+          ditto -c -k --keepParent dist "DarkCreatures-macOS.zip"
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: DarkCreatures-macOS
+          path: DarkCreatures-macOS.zip
+          if-no-files-found: error
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: DarkCreatures-macOS.zip
+          generate_release_notes: true

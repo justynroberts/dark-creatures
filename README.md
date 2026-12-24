@@ -6,6 +6,15 @@ Dark Creatures plays the usual sound of its patch (the "body") and, next to it, 
 
 ![Dark Creatures, dusk theme](docs/dark-creatures-dusk.png)
 
+## Download a build
+
+Every push to `main` is built on GitHub's macOS machines. To get one without compiling anything:
+
+- **Latest build:** open the [Actions tab](https://github.com/justynroberts/dark-creatures/actions/workflows/build.yml), pick the newest green run, and download `DarkCreatures-macOS` from its Artifacts section (you need to be signed in to GitHub).
+- **Releases:** pushing a tag such as `v0.6.1` attaches the same zip to a [release](https://github.com/justynroberts/dark-creatures/releases), which anyone can download.
+
+The zip holds the VST3, the Audio Unit, the standalone app and `INSTALL-macOS.txt`. The builds are not signed with an Apple Developer ID, so macOS quarantines them; the install note has the one command that clears it.
+
 ## Build
 
 You need Xcode (or the Xcode command line tools) and CMake (`brew install cmake`).
@@ -126,4 +135,4 @@ Panel direction: a tape four-track at dusk. Indigo panel, one amber accent reser
 - JUCE 8 is dual-licensed: AGPLv3 (your source must be open too), or the JUCE licence, whose free Starter tier has a revenue and funding limit. Read the current EULA at juce.com before distributing builds.
 - Giving a Mac build to other people also needs an Apple Developer ID signature and notarisation, or macOS will block it.
 - Barlow Condensed: SIL Open Font License 1.1 (`assets/BarlowCondensed-OFL.txt`).
-- Phosphor icons: MIT.
+- Phosphor icons: MIT (`assets/Phosphor-LICENSE.txt`).
