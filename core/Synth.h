@@ -1,4 +1,4 @@
-// Dusky core: the tangent voice and the polyphonic synth around it.
+// Dark Creatures core: the tangent voice and the polyphonic synth around it.
 //
 // Signal path per voice:  2-op FM (with feedback)  +  saw  ->  resonant low-pass
 // The whole path is computed in Dual arithmetic, so next to the normal output ("body")
@@ -11,7 +11,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace dusky {
+namespace darkcreatures {
 
 constexpr float kTwoPi = 6.283185307179586f;
 constexpr int kMaxVoices = 8;
@@ -265,4 +265,4 @@ private:
     Voice voices[kMaxVoices];
 };
 
-} // namespace dusky
+} // namespace darkcreatures

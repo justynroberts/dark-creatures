@@ -8,12 +8,12 @@ struct Theme {
     static Theme overcast();
 };
 
-class DuskyEditor;
+class DarkCreaturesEditor;
 
 // One knob with its legend above and its value below.
 class KnobCell : public juce::Component {
 public:
-    KnobCell(DuskyEditor& editor, int paramIndex);
+    KnobCell(DarkCreaturesEditor& editor, int paramIndex);
     void paint(juce::Graphics&) override;
     void resized() override;
     void mouseEnter(const juce::MouseEvent&) override;
@@ -32,40 +32,53 @@ public:
     const int param;
 
 private:
-    DuskyEditor& owner;
+    DarkCreaturesEditor& owner;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
 };
 
 // Effect on/off switch drawn as a power icon plus the section name.
 class PowerButton : public juce::Button {
 public:
-    PowerButton(DuskyEditor& editor, int paramIndex);
+    PowerButton(DarkCreaturesEditor& editor, int paramIndex);
     void paintButton(juce::Graphics&, bool highlighted, bool down) override;
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseEnter(const juce::MouseEvent&) override;
     const int param;
 
 private:
-    DuskyEditor& owner;
+    DarkCreaturesEditor& owner;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> attachment;
+};
+
+// Small flat button: an icon, or the current patch name.
+class HeaderButton : public juce::Button {
+public:
+    HeaderButton(DarkCreaturesEditor& editor, const juce::String& title, const char* svg, int svgSize);
+    void paintButton(juce::Graphics&, bool highlighted, bool down) override;
+    juce::String text;
+
+private:
+    DarkCreaturesEditor& owner;
+    const char* icon;
+    int iconSize;
 };
 
 class PanelLook : public juce::LookAndFeel_V4 {
 public:
-    explicit PanelLook(DuskyEditor& e) : owner(e) {}
+    explicit PanelLook(DarkCreaturesEditor& e) : owner(e) {}
     void drawRotarySlider(juce::Graphics&, int x, int y, int w, int h, float pos, float startAngle, float endAngle, juce::Slider&) override;
     juce::Font getPopupMenuFont() override;
     juce::Font getTextButtonFont(juce::TextButton&, int buttonHeight) override;
     void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool highlighted, bool down) override;
 
 private:
-    DuskyEditor& owner;
+    DarkCreaturesEditor& owner;
 };
 
-class DuskyEditor : public juce::AudioProcessorEditor, private juce::Timer {
+class DarkCreaturesEditor : public juce::AudioProcessorEditor, private juce::Timer {
 public:
-    explicit DuskyEditor(DuskyProcessor&);
-    ~DuskyEditor() override;
+    explicit DarkCreaturesEditor(DarkCreaturesProcessor&);
+    ~DarkCreaturesEditor() override;
 
     void paint(juce::Graphics&) override;
     void resized() override;
@@ -79,8 +92,9 @@ public:
     void showLearnMenu(int param, juce::Component* target);
     void setHover(int param);
     void applyTheme();
+    void showPatchMenu();
 
-    DuskyProcessor& proc;
+    DarkCreaturesProcessor& proc;
     Theme theme;
 
 private:
@@ -95,9 +109,11 @@ private:
     juce::OwnedArray<PowerButton> powers;
     juce::Array<Group> groups;
     juce::TextButton lightButton{"LIGHT"}, darkButton{"DARK"};
+    std::unique_ptr<HeaderButton> prevPatch, nextPatch, patchButton;
+    std::unique_ptr<juce::FileChooser> chooser;
     juce::Rectangle<int> fxZone;
     int hover = -1, shownLearn = -2, shownCc = -2, shownVoices = -1;
     juce::String shownValue;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DuskyEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DarkCreaturesEditor)
 };

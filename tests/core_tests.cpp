@@ -1,11 +1,13 @@
 // Core tests: no JUCE needed.  g++ -O2 -std=c++17 -I core tests/core_tests.cpp -o core_tests && ./core_tests
 #include "Fx.h"
+#include "Presets.h"
+#include <cstring>
 #include "Synth.h"
 #include <chrono>
 #include <cstdio>
 #include <vector>
 
-using namespace dusky;
+using namespace darkcreatures;
 
 static void defaults(float* p) { for (int i = 0; i < P_COUNT; ++i) p[i] = kParams[i].def; }
 
@@ -106,7 +108,37 @@ static void testSpeed() {
     CHECK(sec < 5.0, "too slow: %.2f s for 10 s of audio", sec);
 }
 
+// 5. Every factory patch must make a sensible amount of sound.
+static void testPatches() {
+    CHECK(kPresets.size() >= 40, "expected at least 40 factory patches, got %d", (int)kPresets.size());
+    for (const auto& pr : kPresets) {
+        float p[P_COUNT]; defaults(p);
+        for (const auto& v : pr.values) {
+            CHECK(v.value >= kParams[v.param].min && v.value <= kParams[v.param].max, "patch %s: %s out of range", pr.name, kParams[v.param].id);
+            p[v.param] = v.value;
+        }
+        Synth s; FxChain fx; s.prepare(44100.0); fx.prepare(44100.0); s.setParams(p); fx.setParams(p);
+        if (!std::strcmp(pr.category, "Bass")) s.noteOn(36, 0.8f);
+        else if (!std::strcmp(pr.category, "Leads")) s.noteOn(72, 0.8f);
+        else for (int n : {48, 55, 60, 64}) s.noteOn(n, 0.8f);
+        std::vector<float> L(256), R(256); double sum = 0; float peak = 0; bool finite = true;
+        const int blocks = 44100 * 3 / 256;
+        for (int b = 0; b < blocks; ++b) {
+            s.render(L.data(), R.data(), 256); fx.beginBlock(); fx.process(L.data(), R.data(), 256);
+            for (int i = 0; i < 256; ++i) {
+                finite = finite && std::isfinite(L[(size_t)i]) && std::isfinite(R[(size_t)i]);
+                peak = std::max(peak, std::max(std::fabs(L[(size_t)i]), std::fabs(R[(size_t)i])));
+                sum += 0.5 * ((double)L[(size_t)i] * L[(size_t)i] + (double)R[(size_t)i] * R[(size_t)i]);
+            }
+        }
+        const double level = std::sqrt(sum / (blocks * 256.0));
+        CHECK(finite && peak <= 0.95f && level > 0.05 && level < 0.16, "patch %s: peak %.2f rms %.3f", pr.name, peak, level);
+    }
+    std::printf("patches: %d factory patches render at a matched level\n", (int)kPresets.size());
+}
+
 int main() {
+    testPatches();
     testTangents(); testStability(); testSilence(); testSpeed();
     std::printf(failures ? "\n%d FAILURES\n" : "\nall core tests passed\n", failures);
     return failures ? 1 : 0;

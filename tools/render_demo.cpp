@@ -1,13 +1,13 @@
 // Offline demo: plays a short lo-fi progression through the real engine and writes a WAV.
-// Usage: dusky_render_demo out.wav
+// Usage: darkcreatures_render_demo out.wav
 #include "Fx.h"
 #include "Synth.h"
 #include <cstdio>
 #include <vector>
-using namespace dusky;
+using namespace darkcreatures;
 
 int main(int argc, char** argv) {
-    const char* path = argc > 1 ? argv[1] : "dusky-demo.wav";
+    const char* path = argc > 1 ? argv[1] : "dark-creatures-demo.wav";
     const int sr = 44100; const double bpm = 78.0, beat = 60.0 / bpm;
     float p[P_COUNT]; for (int i = 0; i < P_COUNT; ++i) p[i] = kParams[i].def;
     p[pNoiseOn] = 1; p[pDelayOn] = 1; p[pPumpOn] = 1; p[pPumpDepth] = 0.35f; p[pChorusOn] = 1;

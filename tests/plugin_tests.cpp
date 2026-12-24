@@ -1,13 +1,13 @@
-// Drives the real DuskyProcessor without a DAW: notes, CC control, MIDI learn, state round trip.
+// Drives the real DarkCreaturesProcessor without a DAW: notes, CC control, MIDI learn, state round trip.
 #include "PluginProcessor.h"
 #include <cstdio>
 
-using namespace dusky;
+using namespace darkcreatures;
 
 static int failures = 0;
 #define CHECK(cond, msg) do { if (!(cond)) { ++failures; std::printf("FAIL: %s\n", msg); } else std::printf("ok:   %s\n", msg); } while (0)
 
-static float run(DuskyProcessor& p, juce::MidiBuffer& midi, int blocks = 20) {
+static float run(DarkCreaturesProcessor& p, juce::MidiBuffer& midi, int blocks = 20) {
     juce::AudioBuffer<float> buf(2, 512);
     double sum = 0;
     for (int b = 0; b < blocks; ++b) {
@@ -19,16 +19,17 @@ static float run(DuskyProcessor& p, juce::MidiBuffer& midi, int blocks = 20) {
     return (float)(sum / blocks);
 }
 
-static float value(DuskyProcessor& p, int param) { return p.apvts.getRawParameterValue(kParams[param].id)->load(); }
+static float value(DarkCreaturesProcessor& p, int param) { return p.apvts.getRawParameterValue(kParams[param].id)->load(); }
 
 int main() {
     juce::ScopedJuceInitialiser_GUI init;
-    auto proc = std::make_unique<DuskyProcessor>();
+    auto proc = std::make_unique<DarkCreaturesProcessor>();
     proc->setPlayConfigDetails(0, 2, 48000.0, 512);
     proc->prepareToPlay(48000.0, 512);
 
     juce::MidiBuffer midi;
     CHECK(run(*proc, midi) < 1.0e-4f, "silent with no notes (noise is off by default)");
+    midi.addEvent(juce::MidiMessage::programChange(1, 9), 0);                  // MIDI Program Change picks factory patch 9
     midi.addEvent(juce::MidiMessage::noteOn(1, 60, 0.8f), 10);
     CHECK(run(*proc, midi) > 1.0e-3f, "a MIDI note produces sound");
 
@@ -45,15 +46,29 @@ int main() {
         CHECK(value(*proc, pVolume) > 5.9f, "CC 7 moved the volume to its maximum");
         CHECK(proc->learningParam() == -1 && proc->ccForParam(pReverbMix) == 20, "MIDI learn bound CC 20 to reverb mix");
         CHECK(value(*proc, pReverbMix) > 0.99f, "the learned CC drives reverb mix");
+        CHECK(proc->patchName() == kPresets[9].name, "MIDI Program Change loaded the matching factory patch");
+        proc->loadFactoryPatch(12);
+        CHECK(proc->patchName() == kPresets[12].name && proc->factoryIndex() == 12, "factory patch loads by index");
+        float expected = kParams[pOscMix].def;
+        for (const auto& pv : kPresets[12].values) if (pv.param == pOscMix) expected = pv.value;
+        CHECK(std::abs(value(*proc, pOscMix) - expected) < 1.0e-3f, "factory patch sets its parameter values");
+        proc->stepPatch(1);
+        CHECK(proc->factoryIndex() == 13, "next patch steps forward");
+        const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("darkcreatures-test.dcpatch");
+        CHECK(proc->savePatchFile(file) && proc->factoryIndex() == -1, "a patch saves to a file");
+        const float savedMix = value(*proc, pOscMix);
+        proc->loadFactoryPatch(0);
+        CHECK(proc->loadPatchFile(file) && std::abs(value(*proc, pOscMix) - savedMix) < 1.0e-3f, "a saved patch loads back");
+        file.deleteFile();
         proc->forgetParam(pVolume);
         CHECK(proc->ccForParam(pVolume) == -1, "forget removes a mapping");
 
         juce::MemoryBlock state;
         proc->getStateInformation(state);
-        DuskyProcessor other;
+        DarkCreaturesProcessor other;
         other.setStateInformation(state.getData(), (int)state.getSize());
         CHECK(other.ccForParam(pReverbMix) == 20 && other.ccForParam(pVolume) == -1 && other.ccForParam(pCutoff) == 74, "MIDI map survives save and reload");
-        CHECK(value(other, pCutoff) < 41.0f && value(other, pReverbMix) > 0.99f, "parameter values survive save and reload");
+        CHECK(std::abs(value(other, pOscMix) - savedMix) < 1.0e-3f && other.patchName() == proc->patchName(), "parameter values and patch name survive save and reload");
         juce::MessageManager::getInstance()->stopDispatchLoop();
     });
     juce::MessageManager::getInstance()->runDispatchLoop();

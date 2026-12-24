@@ -1,8 +1,8 @@
-// Dusky core: the single source of truth for every parameter.
+// Dark Creatures core: the single source of truth for every parameter.
 // The plugin, the editor layout, the MIDI map and the tests are all generated from this table.
 #pragma once
 
-namespace dusky {
+namespace darkcreatures {
 
 enum Param {
     // voice
@@ -127,4 +127,4 @@ inline const ParamDef kParams[P_COUNT] = {
 
 inline const char* const kPumpDivNames[3] = {"1/2", "1/4", "1/8"};
 
-} // namespace dusky
+} // namespace darkcreatures

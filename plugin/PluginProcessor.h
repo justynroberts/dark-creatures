@@ -2,14 +2,15 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Fx.h"
 #include "Params.h"
+#include "Presets.h"
 #include "Synth.h"
 #include <array>
 #include <atomic>
 
-class DuskyProcessor : public juce::AudioProcessor, private juce::Timer {
+class DarkCreaturesProcessor : public juce::AudioProcessor, private juce::Timer {
 public:
-    DuskyProcessor();
-    ~DuskyProcessor() override;
+    DarkCreaturesProcessor();
+    ~DarkCreaturesProcessor() override;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -19,7 +20,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return "Dusky"; }
+    const juce::String getName() const override { return "Dark Creatures"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
@@ -42,6 +43,15 @@ public:
     void forgetParam(int param);
     void resetMidiMap();
 
+    // Patches. Message thread only. MIDI Program Change selects a factory patch.
+    void loadFactoryPatch(int index);
+    void stepPatch(int delta);
+    bool savePatchFile(const juce::File&);
+    bool loadPatchFile(const juce::File&);
+    static juce::File userPatchFolder();
+    juce::String patchName() const { return currentPatchName; }
+    int factoryIndex() const { return currentFactory; }
+
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<bool> darkTheme{true};
     std::atomic<int> voicesActive{0};
@@ -51,14 +61,18 @@ private:
     void handleMidi(const juce::MidiMessage&);
     void timerCallback() override;
 
-    std::array<std::atomic<float>*, dusky::P_COUNT> raw{};
-    std::array<juce::RangedAudioParameter*, dusky::P_COUNT> params{};
-    dusky::Synth synth;
-    dusky::FxChain fx;
+    std::array<std::atomic<float>*, darkcreatures::P_COUNT> raw{};
+    std::array<juce::RangedAudioParameter*, darkcreatures::P_COUNT> params{};
+    darkcreatures::Synth synth;
+    darkcreatures::FxChain fx;
 
     // CC number -> parameter index (-1 = unmapped)
     std::array<std::atomic<int>, 128> ccMap;
     std::atomic<int> learnParam{-1};
+
+    juce::String currentPatchName{"Init"};
+    int currentFactory = 0; // -1 when a user patch is loaded
+    static constexpr int kProgramChange = -100; // queue marker: param = kProgramChange - program
 
     // CC moves travel from the audio thread to the message thread through this queue.
     static constexpr int kQueue = 1024;
@@ -66,5 +80,5 @@ private:
     std::array<int, kQueue> queueParam{};
     std::array<float, kQueue> queueValue{};
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DuskyProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DarkCreaturesProcessor)
 };

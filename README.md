@@ -1,10 +1,10 @@
-# Dusky
+# Dark Creatures
 
 A lo-fi tangent synth by Fintonlabs. VST3, AU and standalone, macOS universal (Apple silicon and Intel).
 
-Dusky plays the usual sound of its patch (the "body") and, next to it, the sound of what each knob does to that patch (the "tangents"). The tangents are thin, nasal and a little unstable, which is why it suits lo-fi.
+Dark Creatures plays the usual sound of its patch (the "body") and, next to it, the sound of what each knob does to that patch (the "tangents"). The tangents are thin, nasal and a little unstable, which is why it suits lo-fi.
 
-![Dusky, dusk theme](docs/dusky-dusk.png)
+![Dark Creatures, dusk theme](docs/dark-creatures-dusk.png)
 
 ## Build
 
@@ -16,12 +16,12 @@ You need Xcode (or the Xcode command line tools) and CMake (`brew install cmake`
 
 That fetches JUCE 8.0.9, builds everything in Release, runs the DSP tests, and installs:
 
-- `~/Library/Audio/Plug-Ins/VST3/Dusky.vst3`
-- `~/Library/Audio/Plug-Ins/Components/Dusky.component`
+- `~/Library/Audio/Plug-Ins/VST3/Dark Creatures.vst3`
+- `~/Library/Audio/Plug-Ins/Components/Dark Creatures.component`
 
 The first build takes a few minutes because JUCE compiles too. Then rescan plugins in your DAW. If the AU doesn't show up, run `killall -9 AudioComponentRegistrar` and rescan.
 
-Already have JUCE checked out? `DUSKY_JUCE_PATH=/path/to/JUCE ./build.sh` skips the download.
+Already have JUCE checked out? `DARKCREATURES_JUCE_PATH=/path/to/JUCE ./build.sh` skips the download.
 
 ## How the sound works
 
@@ -37,6 +37,17 @@ Each voice is a two-operator FM pair with feedback, blended with a saw, into a r
 BODY sets the level of the normal sound. Each tangent knob runs from -2 to +2: positive values push the patch further in that knob's direction than the knob itself can go, negative values pull the other way. Turn BODY down and the tangents up for the thinnest, most lo-fi tone.
 
 Pitch has no tangent on purpose: that derivative grows without limit over time.
+
+## Patches
+
+41 factory patches in six groups: Keys, Pads, Bass, Leads, Plucks and Textures. All are level-matched, so stepping through them doesn't jump in volume.
+
+- The arrows in the header step through them; clicking the patch name opens the full menu.
+- MIDI Program Change selects a factory patch by number (0 is Init).
+- "Save patch as..." writes a `.dcpatch` file to `Documents/Fintonlabs/Dark Creatures Patches`. Anything in that folder shows up under "Your patches".
+- Loading a patch never touches your MIDI mappings.
+
+To add factory patches, add a line to `tools/make_presets.py` and run `python3 tools/make_presets.py --calibrate`. It regenerates `core/Presets.h` and sets each patch's volume by rendering it.
 
 ## Effects
 
@@ -68,12 +79,13 @@ Sustain pedal (CC 64), pitch bend (±2 semitones) and all-notes-off are handled 
 ## Layout of the code
 
 ```
-core/      DSP with no JUCE dependency: Dual.h, Params.h (the one parameter table), Synth.h, Fx.h
+core/      DSP with no JUCE dependency: Dual.h, Params.h (the one parameter table), Synth.h, Fx.h, Presets.h
 plugin/    JUCE processor (parameters, MIDI learn, state) and editor (panel, light and dark themes)
 tests/     core_tests.cpp: tangents checked against finite differences, stability, voice handling, speed
            plugin_tests.cpp: notes, CC control, MIDI learn and state save/restore through the real processor
 tools/     render_demo.cpp: renders a WAV through the real engine without a DAW
-assets/    Barlow Condensed (SIL OFL) and two Phosphor icons (MIT)
+           make_presets.py: the factory patch list, generates core/Presets.h
+assets/    Barlow Condensed (SIL OFL) and four Phosphor icons (MIT)
 ```
 
 To add a parameter, add one line to the table in `core/Params.h`. The host parameter, the panel knob and MIDI learn all come from that table.
@@ -84,7 +96,8 @@ Panel direction: a tape four-track at dusk. Indigo panel, one amber accent reser
 
 ## Licences
 
-- Dusky source: yours.
-- JUCE 8 is dual-licensed: AGPLv3, or a commercial licence from juce.com (free below their revenue limit). Check which applies before selling or distributing builds.
+- Dark Creatures source: yours.
+- JUCE 8 is dual-licensed: AGPLv3 (your source must be open too), or the JUCE licence, whose free Starter tier has a revenue and funding limit. Read the current EULA at juce.com before distributing builds.
+- Giving a Mac build to other people also needs an Apple Developer ID signature and notarisation, or macOS will block it.
 - Barlow Condensed: SIL Open Font License 1.1 (`assets/BarlowCondensed-OFL.txt`).
 - Phosphor icons: MIT.

@@ -1,4 +1,4 @@
-// Dusky core: forward-mode automatic differentiation.
+// Dark Creatures core: forward-mode automatic differentiation.
 //
 // A Dual carries a signal value plus NT "tangents": the derivative of that value
 // with respect to NT chosen knobs. Any DSP written against Dual instead of float
@@ -6,7 +6,7 @@
 #pragma once
 #include <cmath>
 
-namespace dusky {
+namespace darkcreatures {
 
 constexpr int NT = 4; // tangent slots: 0 index, 1 feedback, 2 cutoff, 3 resonance
 
@@ -74,4 +74,4 @@ inline float sin(float a) { return std::sin(a); }
 inline float value(float a) { return a; }
 inline float value(const Dual& a) { return a.v; }
 
-} // namespace dusky
+} // namespace darkcreatures

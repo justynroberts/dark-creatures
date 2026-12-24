@@ -1,11 +1,11 @@
-// Dusky core: the lo-fi effects rack. Stereo in place, no allocation after prepare().
+// Dark Creatures core: the lo-fi effects rack. Stereo in place, no allocation after prepare().
 // Order: drive -> crush -> radio -> wobble -> chorus -> phaser -> delay -> reverb -> noise -> pump -> width/volume
 #pragma once
 #include "Params.h"
 #include "Synth.h"
 #include <vector>
 
-namespace dusky {
+namespace darkcreatures {
 
 class DelayLine {
 public:
@@ -284,4 +284,4 @@ private:
     double pumpPh = 0; float pumpGain = 1;
 };
 
-} // namespace dusky
+} // namespace darkcreatures

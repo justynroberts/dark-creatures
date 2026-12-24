@@ -1,9 +1,9 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
-using namespace dusky;
+using namespace darkcreatures;
 
-juce::AudioProcessorValueTreeState::ParameterLayout DuskyProcessor::createLayout() {
+juce::AudioProcessorValueTreeState::ParameterLayout DarkCreaturesProcessor::createLayout() {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     for (int i = 0; i < P_COUNT; ++i) {
         const auto& d = kParams[i];
@@ -28,9 +28,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout DuskyProcessor::createLayout
     return layout;
 }
 
-DuskyProcessor::DuskyProcessor()
+DarkCreaturesProcessor::DarkCreaturesProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts(*this, nullptr, "DUSKY", createLayout()) {
+      apvts(*this, nullptr, "DARKCREATURES", createLayout()) {
     for (int i = 0; i < P_COUNT; ++i) {
         raw[(size_t)i] = apvts.getRawParameterValue(kParams[i].id);
         params[(size_t)i] = apvts.getParameter(kParams[i].id);
@@ -39,39 +39,46 @@ DuskyProcessor::DuskyProcessor()
     startTimerHz(60);
 }
 
-DuskyProcessor::~DuskyProcessor() { stopTimer(); }
+DarkCreaturesProcessor::~DarkCreaturesProcessor() { stopTimer(); }
 
-void DuskyProcessor::resetMidiMap() {
+void DarkCreaturesProcessor::resetMidiMap() {
     for (auto& c : ccMap) c.store(-1);
     for (int i = 0; i < P_COUNT; ++i)
         if (kParams[i].cc >= 0) ccMap[(size_t)kParams[i].cc].store(i);
 }
 
-int DuskyProcessor::ccForParam(int param) const {
+int DarkCreaturesProcessor::ccForParam(int param) const {
     for (int cc = 0; cc < 128; ++cc)
         if (ccMap[(size_t)cc].load() == param) return cc;
     return -1;
 }
 
-void DuskyProcessor::forgetParam(int param) {
+void DarkCreaturesProcessor::forgetParam(int param) {
     for (auto& c : ccMap)
         if (c.load() == param) c.store(-1);
 }
 
-void DuskyProcessor::prepareToPlay(double sampleRate, int) {
+void DarkCreaturesProcessor::prepareToPlay(double sampleRate, int) {
     synth.prepare(sampleRate);
     fx.prepare(sampleRate);
 }
 
-bool DuskyProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
+bool DarkCreaturesProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
     return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
 }
 
-void DuskyProcessor::handleMidi(const juce::MidiMessage& m) {
+void DarkCreaturesProcessor::handleMidi(const juce::MidiMessage& m) {
     if (m.isNoteOn()) synth.noteOn(m.getNoteNumber(), m.getFloatVelocity());
     else if (m.isNoteOff()) synth.noteOff(m.getNoteNumber());
     else if (m.isPitchWheel()) synth.pitchBend(((float)m.getPitchWheelValue() - 8192.0f) / 8192.0f * 2.0f);
     else if (m.isAllNotesOff() || m.isAllSoundOff()) synth.allNotesOff();
+    else if (m.isProgramChange()) {
+        const auto scope = fifo.write(1);
+        if (scope.blockSize1 > 0) {
+            queueParam[(size_t)scope.startIndex1] = kProgramChange - m.getProgramChangeNumber();
+            queueValue[(size_t)scope.startIndex1] = 0.0f;
+        }
+    }
     else if (m.isController()) {
         const int cc = m.getControllerNumber();
         if (cc == 64) { synth.sustain(m.getControllerValue() >= 64); return; }
@@ -94,12 +101,13 @@ void DuskyProcessor::handleMidi(const juce::MidiMessage& m) {
     }
 }
 
-void DuskyProcessor::timerCallback() {
+void DarkCreaturesProcessor::timerCallback() {
     // Apply queued CC moves as ordinary parameter changes, so the host and the editor both see them.
     const auto scope = fifo.read(fifo.getNumReady());
     auto apply = [this](int start, int count) {
         for (int i = start; i < start + count; ++i) {
             const int p = queueParam[(size_t)i];
+            if (p <= kProgramChange) { loadFactoryPatch((kProgramChange - p) % (int)kPresets.size()); continue; }
             if (p < 0 || p >= P_COUNT) continue;
             float v = queueValue[(size_t)i];
             if (kParams[p].kind == kToggle) v = v >= 0.5f ? 1.0f : 0.0f;
@@ -110,7 +118,7 @@ void DuskyProcessor::timerCallback() {
     apply(scope.startIndex2, scope.blockSize2);
 }
 
-void DuskyProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+void DarkCreaturesProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
     if (buffer.getNumChannels() < 2 || n == 0) { buffer.clear(); return; }
@@ -145,9 +153,11 @@ void DuskyProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
     voicesActive.store(synth.activeVoices());
 }
 
-void DuskyProcessor::getStateInformation(juce::MemoryBlock& destData) {
+void DarkCreaturesProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts.copyState();
     state.setProperty("darkTheme", darkTheme.load(), nullptr);
+    state.setProperty("patchName", currentPatchName, nullptr);
+    state.setProperty("patchFactory", currentFactory, nullptr);
     juce::ValueTree map("MIDIMAP");
     for (int cc = 0; cc < 128; ++cc) {
         const int p = ccMap[(size_t)cc].load();
@@ -158,11 +168,13 @@ void DuskyProcessor::getStateInformation(juce::MemoryBlock& destData) {
     if (auto xml = state.createXml()) copyXmlToBinary(*xml, destData);
 }
 
-void DuskyProcessor::setStateInformation(const void* data, int sizeInBytes) {
+void DarkCreaturesProcessor::setStateInformation(const void* data, int sizeInBytes) {
     auto xml = getXmlFromBinary(data, sizeInBytes);
     if (xml == nullptr || !xml->hasTagName(apvts.state.getType())) return;
     auto state = juce::ValueTree::fromXml(*xml);
     darkTheme.store((bool)state.getProperty("darkTheme", true));
+    currentPatchName = state.getProperty("patchName", "Init").toString();
+    currentFactory = (int)state.getProperty("patchFactory", -1);
     const auto map = state.getChildWithName("MIDIMAP");
     if (map.isValid()) {
         for (auto& c : ccMap) c.store(-1);
@@ -176,6 +188,56 @@ void DuskyProcessor::setStateInformation(const void* data, int sizeInBytes) {
     apvts.replaceState(state);
 }
 
-juce::AudioProcessorEditor* DuskyProcessor::createEditor() { return new DuskyEditor(*this); }
+// ------------------------------------------------------------------------------------------ patches
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new DuskyProcessor(); }
+void DarkCreaturesProcessor::loadFactoryPatch(int index) {
+    index = juce::jlimit(0, (int)kPresets.size() - 1, index);
+    float v[P_COUNT];
+    for (int i = 0; i < P_COUNT; ++i) v[i] = kParams[i].def;
+    for (const auto& pv : kPresets[(size_t)index].values) v[pv.param] = pv.value;
+    for (int i = 0; i < P_COUNT; ++i) params[(size_t)i]->setValueNotifyingHost(params[(size_t)i]->convertTo0to1(v[i]));
+    currentFactory = index;
+    currentPatchName = kPresets[(size_t)index].name;
+}
+
+void DarkCreaturesProcessor::stepPatch(int delta) {
+    const int n = (int)kPresets.size();
+    const int from = currentFactory >= 0 ? currentFactory : (delta > 0 ? -1 : 0);
+    loadFactoryPatch(((from + delta) % n + n) % n);
+}
+
+juce::File DarkCreaturesProcessor::userPatchFolder() {
+    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Fintonlabs").getChildFile("Dark Creatures Patches");
+}
+
+bool DarkCreaturesProcessor::savePatchFile(const juce::File& file) {
+    juce::XmlElement xml("DARKCREATURESPATCH");
+    xml.setAttribute("name", file.getFileNameWithoutExtension());
+    for (int i = 0; i < P_COUNT; ++i) {
+        auto* e = xml.createNewChildElement("P");
+        e->setAttribute("id", kParams[i].id);
+        e->setAttribute("v", (double)raw[(size_t)i]->load());
+    }
+    if (!file.getParentDirectory().createDirectory().wasOk() || !xml.writeTo(file)) return false;
+    currentPatchName = file.getFileNameWithoutExtension();
+    currentFactory = -1;
+    return true;
+}
+
+bool DarkCreaturesProcessor::loadPatchFile(const juce::File& file) {
+    const auto xml = juce::XmlDocument::parse(file);
+    if (xml == nullptr || !xml->hasTagName("DARKCREATURESPATCH")) return false;
+    float v[P_COUNT];
+    for (int i = 0; i < P_COUNT; ++i) v[i] = kParams[i].def; // anything the file lacks stays at its default
+    for (auto* e : xml->getChildWithTagNameIterator("P"))
+        for (int i = 0; i < P_COUNT; ++i)
+            if (e->getStringAttribute("id") == kParams[i].id) v[i] = (float)e->getDoubleAttribute("v", kParams[i].def);
+    for (int i = 0; i < P_COUNT; ++i) params[(size_t)i]->setValueNotifyingHost(params[(size_t)i]->convertTo0to1(v[i]));
+    currentPatchName = file.getFileNameWithoutExtension();
+    currentFactory = -1;
+    return true;
+}
+
+juce::AudioProcessorEditor* DarkCreaturesProcessor::createEditor() { return new DarkCreaturesEditor(*this); }
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new DarkCreaturesProcessor(); }
