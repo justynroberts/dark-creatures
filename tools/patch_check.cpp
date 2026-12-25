@@ -2,13 +2,20 @@
 #include "Fx.h"
 #include "Presets.h"
 #include "Synth.h"
+#include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <thread>
 #include <vector>
 using namespace darkcreatures;
 
 int main() {
-    for (const auto& pr : kPresets) {
+    std::vector<std::string> lines(kPresets.size());
+    std::atomic<size_t> next{0};
+    auto work = [&] { for (size_t at; (at = next++) < kPresets.size();) {
+        const auto& pr = kPresets[at];
         float p[P_COUNT]; for (int i = 0; i < P_COUNT; ++i) p[i] = kParams[i].def;
         for (const auto& v : pr.values) p[v.param] = v.value;
         Synth s; FxChain fx; s.prepare(44100.0); fx.prepare(44100.0); s.setParams(p); fx.setParams(p);
@@ -26,7 +33,12 @@ int main() {
                 if (b >= from && b < hold) { sum += 0.5 * ((double)L[i] * L[i] + (double)R[i] * R[i]); ++count; }
             }
         }
-        std::printf("%s\t%.4f\t%.5f\n", pr.name, bad ? 99.0f : peak, std::sqrt(sum / (double)count));
-    }
+        char line[128]; std::snprintf(line, sizeof line, "%s\t%.4f\t%.5f\n", pr.name, bad ? 99.0f : peak, std::sqrt(sum / (double)count));
+        lines[at] = line;
+    } };
+    std::vector<std::thread> pool;
+    for (unsigned t = 0; t < std::clamp(std::thread::hardware_concurrency(), 2u, 8u) - 1; ++t) pool.emplace_back(work);
+    for (auto& t : pool) t.join();
+    for (const auto& l : lines) std::fputs(l.c_str(), stdout);
     return 0;
 }

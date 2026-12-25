@@ -69,7 +69,7 @@ The strip under the header has two parts.
 
 ## Patches
 
-61 factory patches in eight groups: Keys, Pads, Bass, Leads, Plucks, Textures, Soundscapes and Tangents (built around the newer tangent controls). The Soundscapes are slow: hold a chord and give them ten seconds. All are level-matched, so stepping through them doesn't jump in volume.
+111 factory patches in nine groups: Keys, Pads, Bass, Leads, Plucks, Textures, Soundscapes, Tangents (built around the newer tangent controls) and Creatures, where each patch moves or calls like the animal it is named after. The Soundscapes are slow: hold a chord and give them ten seconds. All are level-matched, so stepping through them doesn't jump in volume.
 
 - The arrows in the header step through them; clicking the patch name opens the full menu.
 - MIDI Program Change selects a factory patch by number (0 is Init).
