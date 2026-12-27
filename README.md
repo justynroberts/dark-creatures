@@ -34,7 +34,7 @@ Already have JUCE checked out? `DARKCREATURES_JUCE_PATH=/path/to/JUCE ./build.sh
 
 ## How the sound works
 
-Each voice is a two-operator FM pair with feedback, blended with a saw, into a resonant low-pass filter. The whole voice is computed with dual numbers (`core/Dual.h`), so every sample carries its own derivative with respect to four knobs:
+Each voice is a two-operator FM pair with feedback (or four operators, see below), blended with a saw, into a resonant low-pass filter. The whole voice is computed with dual numbers (`core/Dual.h`), so every sample carries its own derivative with respect to four knobs:
 
 | Knob | Tangent control | What you hear |
 |---|---|---|
@@ -67,9 +67,22 @@ The strip under the header has two parts.
 - **Scope.** Two traces locked to the lowest note you're holding, about three cycles wide: the body in white (or ink, in the light theme) and the sum of the voice tangents in amber. It's tapped before the effects, so it shows the synthesis and not the reverb. Chords tuned in equal temperament drift slowly on screen, because their notes really do slide against each other.
 - **Tangent field.** One bar per voice tangent (I index, F feedback, C cutoff, R resonance, B blend). Left to right is where it sits in the stereo image, height is its level, and a hollow bar means the level is negative. With ROAM up you can watch them wander.
 
+## Four operators
+
+OPS 3+4 adds two more operators, off by default. ROUTE sets how they connect, and the diagram beside the knobs shows it:
+
+| Route | Signal |
+|---|---|
+| PAIRS | 2 into 1, beside 4 into 3. Two independent sounds, good for solid basses and electric pianos |
+| STACK | 4 into 3 into 2 into 1 |
+| BRANCH | 2 into 1, and 4 into 3 into 1 |
+| FAN | 2, 3 and 4 all into 1 |
+
+Operators 3 and 4 each have a ratio, level, decay and sustain. In PAIRS, operator 3's level is how loud it is; everywhere else a level is modulation depth. The tangents follow all four operators.
+
 ## Patches
 
-111 factory patches in nine groups: Keys, Pads, Bass, Leads, Plucks, Textures, Soundscapes, Tangents (built around the newer tangent controls) and Creatures, where each patch moves or calls like the animal it is named after. The Soundscapes are slow: hold a chord and give them ten seconds. All are level-matched, so stepping through them doesn't jump in volume.
+119 factory patches in nine groups: Keys, Pads, Bass, Leads, Plucks, Textures, Soundscapes, Tangents (built around the newer tangent controls) and Creatures, where each patch moves or calls like the animal it is named after. The Soundscapes are slow: hold a chord and give them ten seconds. All are level-matched, so stepping through them doesn't jump in volume.
 
 - The arrows in the header step through them; clicking the patch name opens the full menu.
 - MIDI Program Change selects a factory patch by number (0 is Init).
@@ -90,7 +103,7 @@ SHIMMER feeds the reverb tail back into itself an octave higher, so tails rise a
 
 ## MIDI control
 
-Every one of the 71 parameters can be driven three ways:
+Every one of the 82 parameters can be driven three ways:
 
 1. **MIDI learn.** Right-click any knob or power switch, choose "Learn MIDI CC", move a control on your device. Mappings are saved with the project and with presets. "Forget" and "Restore factory MIDI map" are in the same menu.
 2. **Host automation.** Every parameter is exposed to the DAW, so Ableton's own MIDI map and automation lanes work too.

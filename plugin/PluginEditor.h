@@ -142,6 +142,7 @@ public:
 private:
     void timerCallback() override;
     void layoutPanel();
+    void drawRoute(juce::Graphics&, juce::Rectangle<int>) const;
 
     struct Group { juce::String name; juce::Rectangle<int> header; int width = 0; bool accent = false; bool hasToggle = false; };
 
@@ -155,7 +156,8 @@ private:
     std::unique_ptr<ScopeView> scope;
     std::unique_ptr<HeaderButton> prevPatch, nextPatch, patchButton;
     std::unique_ptr<juce::FileChooser> chooser;
-    juce::Rectangle<int> fxZone;
+    juce::Rectangle<int> fxZone, routeArea;
+    int shownRoute = -1;
     int hover = -1, shownLearn = -2, shownCc = -2, shownVoices = -1;
     juce::String shownValue;
 

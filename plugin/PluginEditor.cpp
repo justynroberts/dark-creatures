@@ -9,22 +9,32 @@ constexpr int kScopeH = 104; // display strip under the header
 constexpr int kMargin = 24, kHeaderH = 56, kCellW = 64, kCellH = 76, kGroupHeadH = 24, kRowGap = 16, kGroupGap = 20;
 constexpr int kRowH = kGroupHeadH + kCellH;
 
-const char* const kRows[4][6] = {
+constexpr int kNumRows = 5, kFirstFxRow = 3;
+const char* const kRows[kNumRows][6] = {
     {"OSC", "FILTER", "TANGENT", nullptr, nullptr, nullptr},
+    {"OPS", "OP 3", "OP 4", nullptr, nullptr, nullptr},
     {"AMP", "MOD", "LFO", "ROAM", "OUT", nullptr},
     {"DRIVE", "CRUSH", "RADIO", "WOBBLE", "NOISE", "PUMP"},
     {"CHORUS", "PHASER", "DELAY", "REVERB", nullptr, nullptr},
 };
 
-juce::String formatValue(const ParamDef& d, float v) {
+// Sections that a power button switches along with its own.
+bool poweredBy(const char* group, const char* power) {
+    const juce::String g(group), p(power);
+    return g == p || (p == "OPS" && g.startsWith("OP "));
+}
+
+juce::String formatValue(int param, float v) {
+    const auto& d = kParams[param];
     const juce::String unit(d.unit);
-    if (d.kind == kChoice) return kPumpDivNames[juce::jlimit(0, 2, juce::roundToInt(v))];
+    if (d.kind == kChoice) return choiceNames(param)[juce::jlimit(0, (int)d.max, juce::roundToInt(v))];
     if (unit == "Hz") {
         if (v >= 1000.0f) return juce::String(v / 1000.0f, 2) + " kHz";
         return (v < 10.0f ? juce::String(v, 2) : v < 100.0f ? juce::String(v, 1) : juce::String(juce::roundToInt(v))) + " Hz";
     }
     if (unit == "s") return v < 1.0f ? juce::String(juce::roundToInt(v * 1000.0f)) + " ms" : juce::String(v, 2) + " s";
     if (unit == "ms") return juce::String(juce::roundToInt(v)) + " ms";
+    if (unit == "ct") return juce::String(v, 1) + " ct";
     if (unit == "dB") return juce::String(v, 1) + " dB";
     if (unit == "bit") return juce::String(v, 1) + " bit";
     if (unit == "x") return juce::String(v, 2) + " x";
@@ -71,7 +81,7 @@ KnobCell::KnobCell(DarkCreaturesEditor& editor, int paramIndex) : param(paramInd
 
 void KnobCell::resized() { slider.setBounds((getWidth() - 40) / 2, 18, 40, 40); }
 
-juce::String KnobCell::valueText() const { return formatValue(kParams[param], (float)slider.getValue()); }
+juce::String KnobCell::valueText() const { return formatValue(param, (float)slider.getValue()); }
 
 void KnobCell::mouseEnter(const juce::MouseEvent&) { owner.setHover(param); }
 void KnobCell::mouseExit(const juce::MouseEvent&) { owner.setHover(-1); }
@@ -344,7 +354,7 @@ DarkCreaturesEditor::DarkCreaturesEditor(DarkCreaturesProcessor& p) : juce::Audi
     setResizable(false, false);
     scope = std::make_unique<ScopeView>(*this);
     addAndMakeVisible(*scope);
-    setSize(kMargin * 2 + 16 * kCellW + 2 * kGroupGap, kHeaderH + kScopeH + 4 * kRowH + 3 * kRowGap + 20 + kMargin);
+    setSize(kMargin * 2 + 16 * kCellW + 2 * kGroupGap, kHeaderH + kScopeH + kNumRows * kRowH + (kNumRows - 1) * kRowGap + 20 + kMargin);
     startTimerHz(15);
 }
 
@@ -457,9 +467,11 @@ void DarkCreaturesEditor::timerCallback() {
     for (auto* b : powers) {
         const float alpha = b->getToggleState() ? 1.0f : 0.45f;
         for (int i = 0; i < P_COUNT; ++i)
-            if (juce::String(kParams[i].group) == kParams[b->param].group)
+            if (poweredBy(kParams[i].group, kParams[b->param].group))
                 if (auto* c = cellFor(i)) if (std::abs(c->getAlpha() - alpha) > 0.01f) c->setAlpha(alpha);
     }
+    const int route = proc.apvts.getRawParameterValue(kParams[pOpsOn].id)->load() > 0.5f ? juce::roundToInt(proc.apvts.getRawParameterValue(kParams[pOpsRoute].id)->load()) : 4;
+    if (route != shownRoute) { shownRoute = route; repaint(routeArea); }
     if (patchButton->text != proc.patchName()) { patchButton->text = proc.patchName(); patchButton->repaint(); }
     if (learn != shownLearn) { shownLearn = learn; repaint(); }
     else if (cc != shownCc || voices != shownVoices || value != shownValue) repaint(0, 0, getWidth(), kHeaderH);
@@ -473,8 +485,8 @@ void DarkCreaturesEditor::layoutPanel() {
     scope->setBounds(kMargin, kHeaderH - 4, getWidth() - 2 * kMargin, kScopeH - 12);
     int y = kHeaderH + kScopeH;
     fxZone = {};
-    for (int row = 0; row < 4; ++row) {
-        if (row == 2) { y += 20; fxZone = juce::Rectangle<int>(0, y - 12, getWidth(), getHeight() - (y - 12)); }
+    for (int row = 0; row < kNumRows; ++row) {
+        if (row == kFirstFxRow) { y += 20; fxZone = juce::Rectangle<int>(0, y - 12, getWidth(), getHeight() - (y - 12)); }
         int x = kMargin;
         for (int gi = 0; gi < 6 && kRows[row][gi] != nullptr; ++gi) {
             const juce::String name(kRows[row][gi]);
@@ -493,6 +505,7 @@ void DarkCreaturesEditor::layoutPanel() {
             groups.add(grp);
             x += grp.width + kGroupGap;
         }
+        if (row == 1) routeArea = {x + 4, y, getWidth() - kMargin - x - 4, kRowH - 4};
         y += kRowH + kRowGap;
     }
     prevPatch->setBounds(220, 16, 24, 24);
@@ -500,6 +513,41 @@ void DarkCreaturesEditor::layoutPanel() {
     nextPatch->setBounds(432, 16, 24, 24);
     lightButton.setBounds(getWidth() - kMargin - 112, 16, 56, 24);
     darkButton.setBounds(getWidth() - kMargin - 56, 16, 56, 24);
+}
+
+// The four operators as numbered boxes, signal running left to right into the output line.
+void DarkCreaturesEditor::drawRoute(juce::Graphics& g, juce::Rectangle<int> area) const {
+    const bool on = proc.apvts.getRawParameterValue(kParams[pOpsOn].id)->load() > 0.5f;
+    const int route = on ? juce::jlimit(0, 3, juce::roundToInt(proc.apvts.getRawParameterValue(kParams[pOpsRoute].id)->load())) : 4;
+    struct Spot { float col, row; };                    // column 0 to 3, row 0 to 2
+    static const Spot spots[5][4] = {                   // operators 1 to 4
+        {{3, 0.4f}, {2, 0.4f}, {3, 1.6f}, {2, 1.6f}},   // pairs
+        {{3, 1}, {2, 1}, {1, 1}, {0, 1}},               // stack
+        {{3, 1}, {2, 0.4f}, {2, 1.6f}, {1, 1.6f}},      // branch
+        {{3, 1}, {2, 0}, {2, 1}, {2, 2}},               // fan
+        {{3, 1}, {2, 1}, {-1, 0}, {-1, 0}}};            // operators 3 and 4 off
+    static const int into[5][4] = {{0, 1, 0, 3}, {0, 1, 2, 3}, {0, 1, 1, 3}, {0, 1, 1, 1}, {0, 1, 0, 0}}; // 0 = the output
+    const float box = 22.0f, out = (float)area.getRight() - 20.0f, stepX = 66.0f, top = (float)area.getY() + 4.0f, stepY = ((float)area.getHeight() - 8.0f - box) * 0.5f;
+    auto at = [&](int op) { const auto& s = spots[route][op]; return juce::Rectangle<float>(out - 48.0f - box - (3.0f - s.col) * stepX, top + s.row * stepY, box, box); };
+    g.setColour(theme.line);
+    for (int op = 0; op < 4; ++op) {
+        if (spots[route][op].col < 0) continue;
+        const auto a = at(op); const int to = into[route][op];
+        const juce::Point<float> from(a.getRight(), a.getCentreY()), end = to == 0 ? juce::Point<float>(out, a.getCentreY()) : juce::Point<float>(at(to - 1).getX(), at(to - 1).getCentreY());
+        g.drawLine(juce::Line<float>(from, end), 1.5f);
+    }
+    g.fillRect(out, top, 1.5f, 2.0f * stepY + box);
+    const auto two = at(1); // operator 2 feeds itself
+    juce::Path loop; loop.startNewSubPath(two.getX() + 5.0f, two.getY()); loop.lineTo(two.getX() + 5.0f, two.getY() - 4.0f); loop.lineTo(two.getX() - 5.0f, two.getY() - 4.0f); loop.lineTo(two.getX() - 5.0f, two.getCentreY()); loop.lineTo(two.getX(), two.getCentreY());
+    g.strokePath(loop, juce::PathStrokeType(1.5f));
+    g.setFont(valueFont());
+    for (int op = 0; op < 4; ++op) {
+        if (spots[route][op].col < 0) continue;
+        const bool heard = into[route][op] == 0; const auto a = at(op);
+        g.setColour(heard ? theme.text : theme.bg); g.fillRect(a);
+        g.setColour(heard ? theme.text : theme.line); g.drawRect(a, 1.5f);
+        g.setColour(heard ? theme.bg : theme.text); g.drawText(juce::String(op + 1), a, juce::Justification::centred, false);
+    }
 }
 
 void DarkCreaturesEditor::paint(juce::Graphics& g) {
@@ -545,6 +593,8 @@ void DarkCreaturesEditor::paint(juce::Graphics& g) {
         g.setColour(grp.accent ? theme.accent : theme.hairline);
         g.fillRect(grp.header.getX() + 4, grp.header.getBottom() + 1, grp.width - 12, grp.accent ? 2 : 1);
     }
+
+    drawRoute(g, routeArea);
 
     // theme switch outline
     g.setColour(theme.line);

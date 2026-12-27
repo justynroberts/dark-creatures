@@ -297,6 +297,37 @@ PATCHES = [
       ampR=1.2, roamAmt=1.0, roamRate=0.35, reverbMix=0.35, reverbSize=0.7),
     P("Negative Space", "Tangents", body=0.6, tCutoff=-1.2, tReso=-0.6, oscMix=0.8, cutoff=1700, reso=0.45, envCutoff=0.3, ampA=0.05, ampS=0.8, ampR=1.0, driveTan=-0.8,
       reverbTan=-0.8, reverbSize=0.75, reverbMix=0.4, delayMix=0.2, **fx(delay=1)),
+
+    # ------------------------------------------------------------------ four operators
+    # opsRoute: 0 pairs (2>1 beside 4>3), 1 stack (4>3>2>1), 2 branch (2>1 and 4>3>1), 3 fan (2, 3 and 4 all >1).
+    # Kept at the end: MIDI Program Change picks patches by number.
+    # Firm FM bass in the manner of the early-80s four-operator keyboards: one pair holds the note, the other,
+    # an octave down, gives the knock at the front and then gets out of the way.
+    P("Solid Ground", "Bass", oscMix=0.0, fmRatio=1.0, fmIndex=1.0, fmFeedback=0.85, envIndex=3.2, modA=0.001, modD=0.32, modS=0.22, drift=0.05,
+      opsOn=1, opsRoute=0, opsDetune=2, op3Ratio=0.5, op3Level=0.6, op3Decay=2.0, op3Sustain=0.7, op4Ratio=1.5, op4Level=0.42, op4Decay=0.2, op4Sustain=0.14,
+      cutoff=9000, reso=0.05, envCutoff=0.0, keyTrack=0.3, tCutoff=0.0, ampA=0.001, ampD=0.9, ampS=0.55, ampR=0.07, driveAmt=0.12, driveTone=0.7, width=0.2,
+      **fx(reverb=0, wobble=0, tone=0)),
+    P("Knuckle Bass", "Bass", oscMix=0.0, fmRatio=1.0, fmIndex=0.5, fmFeedback=0.35, envIndex=2.2, modA=0.001, modD=0.16, modS=0.1, drift=0.05,
+      opsOn=1, opsRoute=2, opsDetune=0, op3Ratio=1.0, op3Level=0.2, op3Decay=0.5, op3Sustain=0.35, op4Ratio=5.0, op4Level=0.3, op4Decay=0.06, op4Sustain=0.0,
+      cutoff=6000, reso=0.05, envCutoff=0.0, tCutoff=0.0, ampA=0.001, ampD=0.9, ampS=0.45, ampR=0.07, driveAmt=0.2, width=0.2, **fx(reverb=0, wobble=0, tone=0)),
+    P("Iron Girder", "Bass", oscMix=0.0, fmRatio=0.5, fmIndex=1.2, fmFeedback=0.7, envIndex=1.6, modA=0.001, modD=0.35, modS=0.3, drift=0.08,
+      opsOn=1, opsRoute=1, opsDetune=5, op3Ratio=1.0, op3Level=0.16, op3Decay=0.6, op3Sustain=0.4, op4Ratio=2.0, op4Level=0.12, op4Decay=0.2, op4Sustain=0.1,
+      cutoff=3200, reso=0.2, envCutoff=0.15, tFeedback=0.3, tCutoff=0.2, ampA=0.001, ampD=1.2, ampS=0.7, ampR=0.1, driveAmt=0.4, width=0.4, **fx(reverb=0, wobble=0, tone=0)),
+    P("Four Legs", "Bass", oscMix=0.2, fmRatio=1.0, fmIndex=0.4, fmFeedback=0.2, envIndex=1.4, modA=0.001, modD=0.12, modS=0.0,
+      opsOn=1, opsRoute=0, opsDetune=9, op3Ratio=1.0, op3Level=1.0, op3Decay=1.0, op3Sustain=0.8, op4Ratio=3.0, op4Level=0.14, op4Decay=0.1, op4Sustain=0.05,
+      cutoff=1500, reso=0.25, envCutoff=0.3, tCutoff=0.3, ampA=0.002, ampD=0.8, ampS=0.6, ampR=0.1, driveAmt=0.35, width=0.4, **fx(reverb=0)),
+    P("Glass Paw", "Keys", oscMix=0.0, fmRatio=1.0, fmIndex=0.5, fmFeedback=0.1, envIndex=0.9, modA=0.001, modD=0.9, modS=0.1,
+      opsOn=1, opsRoute=0, opsDetune=4, op3Ratio=1.0, op3Level=0.6, op3Decay=1.4, op3Sustain=0.2, op4Ratio=14.0, op4Level=0.09, op4Decay=0.25, op4Sustain=0.0,
+      cutoff=9000, reso=0.05, envCutoff=0.0, tCutoff=0.1, ampA=0.001, ampD=2.4, ampS=0.15, ampR=0.5, chorusMix=0.35, toneHigh=12000, driveAmt=0.1, **fx(chorus=1)),
+    P("Tin Roost", "Plucks", oscMix=0.0, fmRatio=2.0, fmIndex=0.4, fmFeedback=0.0, envIndex=1.2, modA=0.001, modD=0.2, modS=0.0,
+      opsOn=1, opsRoute=3, opsDetune=6, op3Ratio=3.5, op3Level=0.12, op3Decay=0.18, op3Sustain=0.0, op4Ratio=7.0, op4Level=0.08, op4Decay=0.08, op4Sustain=0.0,
+      cutoff=7000, reso=0.1, tIndex=0.3, tCutoff=0.2, ampA=0.001, ampD=0.7, ampS=0.0, ampR=0.5, toneHigh=9000, delayMix=0.25, **fx(delay=1)),
+    P("Slow Antlers", "Pads", oscMix=0.0, fmRatio=1.0, fmIndex=0.8, fmFeedback=0.3, envIndex=0.8, modA=2.5, modD=6.0, modS=0.6,
+      opsOn=1, opsRoute=0, opsDetune=12, op3Ratio=2.0, op3Level=0.5, op3Decay=8.0, op3Sustain=0.6, op4Ratio=1.0, op4Level=0.14, op4Decay=6.0, op4Sustain=0.5,
+      cutoff=2600, reso=0.2, tCutoff=0.5, ampA=1.2, ampD=3.0, ampS=0.85, ampR=2.5, roamAmt=0.5, chorusMix=0.4, reverbMix=0.35, reverbSize=0.7, **fx(chorus=1)),
+    P("Snarl Stack", "Leads", oscMix=0.1, fmRatio=1.0, fmIndex=1.2, fmFeedback=0.5, envIndex=0.8, modA=0.02, modD=0.6, modS=0.5,
+      opsOn=1, opsRoute=1, opsDetune=8, op3Ratio=2.0, op3Level=0.12, op3Decay=1.0, op3Sustain=0.6, op4Ratio=1.0, op4Level=0.1, op4Decay=0.5, op4Sustain=0.5,
+      cutoff=4500, reso=0.2, tFeedback=0.4, tCutoff=0.2, ampA=0.01, ampS=0.85, ampR=0.25, driveAmt=0.4, delayMix=0.2, **fx(delay=1)),
 ]
 
 def param_ids():
