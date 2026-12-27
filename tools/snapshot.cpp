@@ -1,6 +1,7 @@
 // Renders the plugin panel to PNG files without a DAW: plays a patch, then snapshots the editor in both themes.
 // Usage: darkcreatures_snapshot <output folder> [patch name]
 #include "PluginProcessor.h"
+#include "../tests/pump.h"
 #include <cstdio>
 
 using namespace darkcreatures;
@@ -29,6 +30,7 @@ int main(int argc, char** argv) {
     for (int n : {45, 57, 64, 69}) midi.addEvent(juce::MidiMessage::noteOn(1, n, 0.8f), 0);
     for (int b = 0; b < 400; ++b) { buffer.clear(); proc->processBlock(buffer, midi); midi.clear(); }
 
+    std::atomic<bool> done{false};
     std::unique_ptr<juce::AudioProcessorEditor> editor;
     auto shoot = [&](bool dark, const char* name, std::function<void()> next) {
         proc->darkTheme.store(dark);
@@ -36,9 +38,13 @@ int main(int argc, char** argv) {
         juce::Timer::callAfterDelay(500, [&, name, next] { save(*editor, folder.getChildFile(name)); next(); });
     };
     shoot(true, "dark-creatures-dusk.png", [&] {
-        shoot(false, "dark-creatures-overcast.png", [&] { editor.reset(); juce::MessageManager::getInstance()->stopDispatchLoop(); });
+        shoot(false, "dark-creatures-overcast.png", [&] { editor.reset(); done = true;
+#if !JUCE_MAC
+            juce::MessageManager::getInstance()->stopDispatchLoop();
+#endif
+        });
     });
-    juce::MessageManager::getInstance()->runDispatchLoop();
+    const bool ok = pumpUntil(done, 20000);
     proc.reset();
-    return 0;
+    return ok ? 0 : 1;
 }

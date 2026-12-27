@@ -1,6 +1,6 @@
 // Dark Creatures core: the tangent voice and the polyphonic synth around it.
 //
-// Signal path per voice:  2-op FM (with feedback)  +  saw  ->  resonant low-pass
+// Signal path per voice:  2-op or 4-op FM (with feedback)  +  saw  ->  resonant low-pass
 // The whole path is computed in Dual arithmetic, so next to the normal output ("body")
 // we get four extra audio streams: the derivative of the output with respect to
 // FM index, FM feedback, filter cutoff and filter resonance. Those are the tangents.
@@ -70,7 +70,13 @@ struct VoiceCtl {
     float wl[NT], wr[NT]; // per-tangent stereo weights (both 1 when roam is off)
     float lfo, lfoCutoff;
     float bend;
+    bool ops;       // operators 3 and 4 in play
+    int route;
+    float r3, r4;   // ratios, detune included
+    float l3, l4;   // levels
 };
+
+constexpr float kOpIndex = 8.0f; // modulation index of operator 3 or 4 at full level, the same reach as INDEX
 
 class Voice {
 public:
@@ -83,7 +89,7 @@ public:
     void prepare(float sampleRate, uint32_t seed) { sr = sampleRate; rng.s = seed | 1u; reset(); }
 
     void reset() {
-        amp.kill(); mod.kill();
+        amp.kill(); mod.kill(); env3.kill(); env4.kill();
         m1 = Dual(); m2 = Dual(); ic1 = Dual(); ic2 = Dual();
         note = -1; held = sustained = false; g = 0.0f; idx = 0.0f; first = true;
     }
@@ -91,9 +97,9 @@ public:
     void start(int n, float velocity, uint32_t now) {
         const bool wasIdle = !amp.active();
         note = n; vel = velocity; held = true; sustained = false; age = now;
-        if (wasIdle) { pc = pm = ps = 0.0f; m1 = Dual(); m2 = Dual(); ic1 = Dual(); ic2 = Dual(); first = true; }
+        if (wasIdle) { pc = pm = ps = p3 = p4 = 0.0f; a3 = a4 = 0.0f; env3.kill(); env4.kill(); m1 = Dual(); m2 = Dual(); ic1 = Dual(); ic2 = Dual(); first = true; }
         pan = 0.5f + 0.18f * rng.next();
-        amp.gate(true); mod.gate(true);
+        amp.gate(true); mod.gate(true); env3.gate(true); env4.gate(true); // 3 and 4 hold through the release, as the amp fades them
     }
     void release() { held = false; sustained = false; amp.gate(false); mod.gate(false); }
     bool active() const { return amp.active(); }
@@ -101,6 +107,8 @@ public:
     void setEnvs(const float* p) {
         amp.set(p[pAmpA], p[pAmpD], p[pAmpS], p[pAmpR], sr);
         mod.set(p[pModA], p[pModD], p[pModS], p[pModR], sr);
+        env3.set(0.001f, p[pOp3Decay], p[pOp3Sustain], 1.0f, sr);
+        env4.set(0.001f, p[pOp4Decay], p[pOp4Sustain], 1.0f, sr);
     }
 
     // Renders n (<= kChunk) samples, adding into L and R.
@@ -130,6 +138,18 @@ public:
         if (first) { g = gT; gs = gsT; idx = idxT; first = false; }
         const float gInc = (gT - g) / (float)n, gsInc = (gsT - gs) / (float)n, idxInc = (idxT - idx) / (float)n;
 
+        // Operators 3 and 4. Neither depends on a tangent knob, so they run as plain floats, but what they
+        // feed is still computed in Dual: the tangents follow them through every route.
+        const float touch = 0.4f + 0.6f * vel;
+        float inc3 = 0, inc4 = 0, a3Inc = 0, a4Inc = 0;
+        if (c.ops) {
+            float e3 = 0, e4 = 0;
+            for (int i = 0; i < n; ++i) { e3 = env3.tick(); e4 = env4.tick(); }
+            inc3 = std::min(0.45f, inc * c.r3); inc4 = std::min(0.45f, inc * c.r4);
+            const float t3 = c.route == rPairs ? c.l3 * e3 : kOpIndex * c.l3 * e3 * touch; // heard, or a modulator
+            a3Inc = (t3 - a3) / (float)n; a4Inc = (kOpIndex * c.l4 * e4 * touch - a4) / (float)n;
+        }
+
         const float gainL = std::sqrt(1.0f - pan) * (0.35f + 0.65f * vel);
         const float gainR = std::sqrt(pan) * (0.35f + 0.65f * vel);
 
@@ -145,10 +165,20 @@ public:
             pc += inc;  if (pc >= 1.0f) { pc -= 1.0f; if (wrapAt) *wrapAt = i; }
             ps += inc;  if (ps >= 1.0f) ps -= 1.0f;
 
-            Dual m = sin(B * ((m1 + m2) * 0.5f) + kTwoPi * pm);
+            float o3 = 0.0f, o4 = 0.0f;
+            if (c.ops) {
+                p3 += inc3; if (p3 >= 1.0f) p3 -= 1.0f;
+                p4 += inc4; if (p4 >= 1.0f) p4 -= 1.0f;
+                a3 += a3Inc; a4 += a4Inc;
+                o4 = a4 * std::sin(kTwoPi * p4);
+                o3 = a3 * std::sin(kTwoPi * p3 + (c.route == rFan ? 0.0f : o4));
+            }
+            const bool stack = c.ops && c.route == rStack;
+            Dual m = sin(B * ((m1 + m2) * 0.5f) + (stack ? kTwoPi * pm + o3 : kTwoPi * pm));
             for (int j = 0; j < NT; ++j) m.d[j] = std::max(-40.0f, std::min(40.0f, m.d[j]));
             m2 = m1; m1 = m;
-            const Dual car = sin(I * m + kTwoPi * pc);
+            Dual car = sin(I * m + (c.ops && c.route >= rBranch ? kTwoPi * pc + o3 + (c.route == rFan ? o4 : 0.0f) : kTwoPi * pc));
+            if (c.ops && c.route == rPairs) car = (car + o3) * (1.0f / std::sqrt(1.0f + a3 * a3)); // two carriers, about as loud as one
 
             const Dual x = car * (1.0f - M) + M * (0.8f * saw(ps, inc));
 
@@ -186,11 +216,12 @@ private:
     }
 
     float sr = 44100.0f, vel = 1.0f, pan = 0.5f;
+    float p3 = 0, p4 = 0, a3 = 0, a4 = 0; // operators 3 and 4: phase, and level or index
     float pc = 0, pm = 0, ps = 0, g = 0, gs = 0, idx = 0;
     float driftTarget = 0, driftVal = 0;
     bool first = true;
     Dual m1, m2, ic1, ic2;
-    Adsr amp, mod;
+    Adsr amp, mod, env3, env4;
     Rng rng;
 };
 
@@ -321,6 +352,11 @@ private:
         ctl.envCutoff = p[pEnvCutoff]; ctl.envIndex = p[pEnvIndex];
         ctl.lfoCutoff = p[pLfoCutoff];
         smooth(ctl.bend, bend);
+        ctl.ops = p[pOpsOn] > 0.5f;
+        ctl.route = std::max(0, std::min(3, (int)std::lround(p[pOpsRoute])));
+        const float detune = std::pow(2.0f, p[pOpsDetune] / 1200.0f);
+        ctl.r3 = p[pOp3Ratio] * detune; ctl.r4 = p[pOp4Ratio] * detune;
+        smooth(ctl.l3, p[pOp3Level]); smooth(ctl.l4, p[pOp4Level]);
         primed = true;
     }
 

@@ -308,7 +308,56 @@ static void testScope() {
     CHECK(std::fabs(s.tangentPan(2) - 0.5f) < 1e-3f && std::fabs(s.tangentLevel(2) - 0.8f) < 0.05f, "tangent field readout is wrong");
 }
 
+// 9. Operators 3 and 4: silent and free when off, in tune, and followed by every tangent on every route.
+static double toneAt(const std::vector<float>& x, size_t from, double hz) {
+    double re = 0, im = 0, w = 0; const size_t n = x.size() - from;
+    for (size_t i = 0; i < n; ++i) { const double h = 0.5 - 0.5 * std::cos(6.283185307 * (double)i / (double)n), a = 6.283185307 * hz * (double)i / 48000.0; re += h * x[from + i] * std::cos(a); im += h * x[from + i] * std::sin(a); w += h; }
+    return 2.0 * std::sqrt(re * re + im * im) / w;
+}
+
+static void testOperators() {
+    float p[P_COUNT]; defaults(p);
+    p[pDrift] = 0; p[pTCutoff] = 0; p[pBody] = 0.05f; p[pOscMix] = 0; p[pAmpS] = 1; p[pAmpA] = 0.001f; p[pCutoff] = 16000; p[pReso] = 0; p[pEnvCutoff] = 0;
+    { // off means off, whatever the other knobs say
+        float q[P_COUNT]; for (int i = 0; i < P_COUNT; ++i) q[i] = p[i];
+        q[pOpsRoute] = 2; q[pOp3Level] = 1; q[pOp4Level] = 1; q[pOp4Ratio] = 7;
+        CHECK(renderVoice(p, 45, 12000) == renderVoice(q, 45, 12000), "operators 3 and 4 are heard while off");
+    }
+    { // plain sines: each route puts the tones where it should. A2 is 110 Hz
+        float q[P_COUNT]; for (int i = 0; i < P_COUNT; ++i) q[i] = p[i];
+        q[pFmIndex] = q[pEnvIndex] = q[pFmFeedback] = 0; q[pOpsOn] = 1; q[pOpsDetune] = 0; q[pOp3Ratio] = 3; q[pOp3Level] = 1; q[pOp3Sustain] = 1; q[pOp4Level] = 0;
+        auto pairs = renderVoice(q, 45, 24000);
+        CHECK(std::fabs(toneAt(pairs, 6000, 330) / toneAt(pairs, 6000, 110) - 1.0) < 0.1, "pairs: operator 3 is not heard beside operator 1");
+        q[pOpsDetune] = 30; auto sharp = renderVoice(q, 45, 48000);
+        CHECK(toneAt(sharp, 0, 330 * std::pow(2.0, 30 / 1200.0)) > 4 * toneAt(sharp, 0, 330), "detune does not move operator 3");
+        q[pOpsDetune] = 0; q[pOp3Level] = 0.1f;
+        for (int route : {(int)rBranch, (int)rFan}) { q[pOpsRoute] = (float)route; auto x = renderVoice(q, 45, 24000); CHECK(toneAt(x, 6000, 440) > 0.1 * toneAt(x, 6000, 110), "route %s: operator 3 does not modulate operator 1", kRouteNames[route]); }
+        q[pOpsRoute] = rStack; auto quiet = renderVoice(q, 45, 24000); // operator 2 is not feeding 1, so nothing above it can be heard
+        CHECK(toneAt(quiet, 6000, 440) < 0.01 * toneAt(quiet, 6000, 110), "stack: operator 3 got past operator 2");
+        q[pFmIndex] = 1; q[pOp3Level] = 0; auto two = renderVoice(q, 45, 24000); q[pOp3Level] = 0.2f; auto three = renderVoice(q, 45, 24000); q[pOp4Level] = 0.2f; auto four = renderVoice(q, 45, 24000);
+        CHECK(two != three && three != four, "stack: an operator has no effect");
+    }
+    for (int route = 0; route < 4; ++route) for (int j = 0; j < NT; ++j) { // the tangents again, with four operators running
+        float a[P_COUNT]; for (int i = 0; i < P_COUNT; ++i) a[i] = p[i];
+        a[pBody] = 0.03f; a[pOscMix] = 0.4f; a[pFmFeedback] = 0.6f; a[pReso] = 0.6f; a[pCutoff] = 1800; a[pOpsOn] = 1; a[pOpsRoute] = (float)route; a[pOp3Level] = 0.25f; a[pOp4Level] = 0.2f; a[pOp4Ratio] = 2;
+        float b[P_COUNT], t[P_COUNT]; for (int i = 0; i < P_COUNT; ++i) b[i] = t[i] = a[i];
+        const float eps = 2.0e-3f;
+        if (j == 0) b[pFmIndex] += eps;
+        if (j == 1) b[pFmFeedback] += eps;
+        if (j == 2) b[pCutoff] *= std::exp(eps);
+        if (j == 3) { const float k = 2.0f - 1.95f * a[pReso]; b[pReso] = (2.0f - k * std::exp(-eps)) / 1.95f; }
+        if (j == 4) b[pOscMix] += eps;
+        t[pBody] = 0; t[pTIndex + j] = 0.03f;
+        const auto x = renderVoice(a, 45, 24000), y = renderVoice(b, 45, 24000), tan = renderVoice(t, 45, 24000);
+        std::vector<float> diff(x.size()); for (size_t i = 0; i < x.size(); ++i) diff[i] = (y[i] - x[i]) / eps * kTangentScale[j] - tan[i];
+        const double err = rms(diff) / (rms(tan) + 1e-12);
+        CHECK(err < 0.03, "route %s, tangent %d: mismatch %.4f", kRouteNames[route], j, err);
+    }
+    std::printf("operators: four routes, in tune, tangents follow\n");
+}
+
 int main() {
+    testOperators();
     testScope();
     testFxTangents();
     testPatches();

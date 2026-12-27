@@ -7,7 +7,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout DarkCreaturesProcessor::crea
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     for (int i = 0; i < P_COUNT; ++i) {
         const auto& d = kParams[i];
-        const juce::ParameterID pid{d.id, 1};
+        const juce::ParameterID pid{d.id, i >= pOpsOn ? 2 : 1}; // the version a parameter arrived in, which Audio Units order by
         switch (d.kind) {
             case kToggle:
             case kSwitch:
@@ -15,10 +15,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout DarkCreaturesProcessor::crea
                 break;
             case kChoice:
                 layout.add(std::make_unique<juce::AudioParameterChoice>(
-                    pid, d.name, juce::StringArray{kPumpDivNames[0], kPumpDivNames[1], kPumpDivNames[2]}, (int)d.def));
+                    pid, d.name, juce::StringArray(choiceNames(i), (int)d.max + 1), (int)d.def));
                 break;
             case kKnob: {
-                juce::NormalisableRange<float> range(d.min, d.max);
+                juce::NormalisableRange<float> range(d.min, d.max, d.step);
                 if (d.mid > 0.0f) range.setSkewForCentre(d.mid);
                 layout.add(std::make_unique<juce::AudioParameterFloat>(
                     pid, d.name, range, d.def, juce::AudioParameterFloatAttributes().withLabel(d.unit)));

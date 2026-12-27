@@ -25,6 +25,10 @@ enum Param {
     pReverbOn, pReverbSize, pReverbDamp, pReverbShimmer, pReverbMix, pReverbTan, pReverbFreeze,
     pNoiseOn, pNoiseHiss, pNoiseCrackle,
     pPumpOn, pPumpDepth, pPumpDiv,
+    // operators 3 and 4, added in 0.8: new parameters go at the end so hosts keep the order they know
+    pOpsOn, pOpsRoute, pOpsDetune,
+    pOp3Ratio, pOp3Level, pOp3Decay, pOp3Sustain,
+    pOp4Ratio, pOp4Level, pOp4Decay, pOp4Sustain,
     P_COUNT
 };
 
@@ -40,6 +44,7 @@ struct ParamDef {
     const char* unit;
     Kind kind;
     int cc;              // factory MIDI CC (-1 = none)
+    float step = 0.0f;   // smallest move (0 = continuous)
 };
 
 // clang-format off
@@ -132,9 +137,29 @@ inline const ParamDef kParams[P_COUNT] = {
     {"pumpOn",      "PUMP",    "Pump On",            "PUMP",    0, 1, 0, 0, "", kToggle, -1},
     {"pumpDepth",   "DEPTH",   "Pump Depth",         "PUMP",    0.0f,    1.0f,     0.5f,   0, "",   kKnob,  -1},
     {"pumpDiv",     "EVERY",   "Pump Division",      "PUMP",    0.0f,    2.0f,     1.0f,   0, "",   kChoice, -1},
+
+    {"opsOn",       "OPS 3+4", "Operators 3 and 4 On","OPS",    0, 1, 0, 0, "", kToggle, -1},
+    {"opsRoute",    "ROUTE",   "Operator Route",     "OPS",     0.0f,    3.0f,     0.0f,   0, "",   kChoice, -1},
+    {"opsDetune",   "DETUNE",  "Operators 3 and 4 Detune","OPS",0.0f,    30.0f,    3.0f,   0, "ct", kKnob,  -1},
+    {"op3Ratio",    "RATIO",   "Op 3 Ratio",         "OP 3",    0.25f,   16.0f,    1.0f,   2.0f, "x", kKnob, -1, 0.25f},
+    {"op3Level",    "LEVEL",   "Op 3 Level",         "OP 3",    0.0f,    1.0f,     0.7f,   0, "",   kKnob,  -1},
+    {"op3Decay",    "DECAY",   "Op 3 Decay",         "OP 3",    0.01f,   30.0f,    1.0f,   0.8f, "s", kKnob, -1},
+    {"op3Sustain",  "SUSTAIN", "Op 3 Sustain",       "OP 3",    0.0f,    1.0f,     1.0f,   0, "",   kKnob,  -1},
+    {"op4Ratio",    "RATIO",   "Op 4 Ratio",         "OP 4",    0.25f,   16.0f,    1.0f,   2.0f, "x", kKnob, -1, 0.25f},
+    {"op4Level",    "LEVEL",   "Op 4 Level",         "OP 4",    0.0f,    1.0f,     0.25f,  0, "",   kKnob,  -1},
+    {"op4Decay",    "DECAY",   "Op 4 Decay",         "OP 4",    0.01f,   30.0f,    0.3f,   0.8f, "s", kKnob, -1},
+    {"op4Sustain",  "SUSTAIN", "Op 4 Sustain",       "OP 4",    0.0f,    1.0f,     0.2f,   0, "",   kKnob,  -1},
 };
 // clang-format on
 
 inline const char* const kPumpDivNames[3] = {"1/2", "1/4", "1/8"};
+
+// How the four operators feed each other. 1 and 2 are the original pair.
+enum OpsRoute { rPairs, rStack, rBranch, rFan };
+inline const char* const kRouteNames[4] = {"PAIRS",   // 2>1 beside 4>3
+                                           "STACK",   // 4>3>2>1
+                                           "BRANCH",  // 2>1 and 4>3>1
+                                           "FAN"};    // 2, 3 and 4 all >1
+inline const char* const* choiceNames(int param) { return param == pOpsRoute ? kRouteNames : kPumpDivNames; }
 
 } // namespace darkcreatures

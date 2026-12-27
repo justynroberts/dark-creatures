@@ -1,5 +1,6 @@
 // Drives the real DarkCreaturesProcessor without a DAW: notes, CC control, MIDI learn, state round trip.
 #include "PluginProcessor.h"
+#include "pump.h"
 #include <cstdio>
 
 using namespace darkcreatures;
@@ -42,7 +43,8 @@ int main() {
     run(*proc, midi, 2);
 
     // CC changes are applied on the message thread: let it run briefly, then finish the checks.
-    juce::Timer::callAfterDelay(300, [&proc] {
+    std::atomic<bool> done{false};
+    juce::Timer::callAfterDelay(300, [&proc, &done] {
         CHECK(value(*proc, pCutoff) < 41.0f, "CC 74 moved the cutoff to its minimum");
         CHECK(value(*proc, pVolume) > 5.9f, "CC 7 moved the volume to its maximum");
         CHECK(value(*proc, pReverbFreeze) > 0.5f, "CC 66 switched reverb freeze on");
@@ -71,9 +73,34 @@ int main() {
         other.setStateInformation(state.getData(), (int)state.getSize());
         CHECK(other.ccForParam(pReverbMix) == 20 && other.ccForParam(pVolume) == -1 && other.ccForParam(pCutoff) == 74, "MIDI map survives save and reload");
         CHECK(std::abs(value(other, pOscMix) - savedMix) < 1.0e-3f && other.patchName() == proc->patchName(), "parameter values and patch name survive save and reload");
+
+        // a project saved before operators 3 and 4 existed
+        proc->loadFactoryPatch(12);
+        proc->getStateInformation(state);
+        auto xml = juce::AudioProcessor::getXmlFromBinary(state.getData(), (int)state.getSize());
+        std::vector<juce::XmlElement*> gone;
+        for (auto* e : xml->getChildIterator())
+            for (int i = pOpsOn; i < P_COUNT; ++i) if (e->getStringAttribute("id") == kParams[i].id) gone.push_back(e);
+        CHECK((int)gone.size() == P_COUNT - pOpsOn, "the operator settings are saved with the project");
+        for (auto* e : gone) xml->removeChildElement(e, true);
+        juce::MemoryBlock old;
+        juce::AudioProcessor::copyXmlToBinary(*xml, old);
+        DarkCreaturesProcessor reopened;
+        int solid = 0;
+        while (juce::String(kPresets[(size_t)solid].name) != "Solid Ground") ++solid;
+        reopened.loadFactoryPatch(solid);
+        CHECK(value(reopened, pOpsOn) > 0.5f && std::abs(value(reopened, pOp3Ratio) - 0.5f) < 1.0e-3f && std::abs(value(reopened, pOp4Ratio) - 1.5f) < 1.0e-3f, "a four-operator patch switches them on");
+        reopened.setStateInformation(old.getData(), (int)old.getSize());
+        CHECK(value(reopened, pOpsOn) < 0.5f && std::abs(value(reopened, pOscMix) - value(*proc, pOscMix)) < 1.0e-3f, "an older project opens with them off");
+        reopened.loadFactoryPatch(solid);
+        reopened.loadFactoryPatch(0);
+        CHECK(value(reopened, pOpsOn) < 0.5f, "a two-operator patch switches them off again");
+        done = true;
+#if !JUCE_MAC
         juce::MessageManager::getInstance()->stopDispatchLoop();
+#endif
     });
-    juce::MessageManager::getInstance()->runDispatchLoop();
+    CHECK(pumpUntil(done, 20000), "the checks that wait for the message thread ran");
     proc.reset();
     std::printf(failures ? "\n%d FAILURES\n" : "\nall plugin tests passed\n", failures);
     return failures ? 1 : 0;
