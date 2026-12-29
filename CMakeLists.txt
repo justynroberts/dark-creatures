@@ -48,6 +48,18 @@ juce_add_plugin(DarkCreatures
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
     COPY_PLUGIN_AFTER_BUILD ${DARKCREATURES_INSTALL})
 
+# CLAP, through clap-juce-extensions: a local checkout with -DDARKCREATURES_CLAP_PATH, otherwise the pinned commit is fetched.
+# CLAP_ID never changes: hosts find the plug-in by it.
+set(DARKCREATURES_CLAP_PATH "" CACHE PATH "Path to a clap-juce-extensions checkout (optional)")
+if(DARKCREATURES_CLAP_PATH)
+    add_subdirectory("${DARKCREATURES_CLAP_PATH}" clap-juce-extensions EXCLUDE_FROM_ALL)
+else()
+    include(FetchContent)
+    FetchContent_Declare(clap-juce-extensions GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions.git GIT_TAG 7adee3a1bd4684d4caa5601100e364abccff4b4d)
+    FetchContent_MakeAvailable(clap-juce-extensions)
+endif()
+clap_juce_extensions_plugin(TARGET DarkCreatures CLAP_ID "com.fintonlabs.darkcreatures" CLAP_FEATURES instrument synthesizer)
+
 juce_add_binary_data(DarkCreaturesAssets SOURCES
     assets/BarlowCondensed-Medium.ttf
     assets/BarlowCondensed-SemiBold.ttf

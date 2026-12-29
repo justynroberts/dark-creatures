@@ -1,19 +1,28 @@
 # Dark Creatures
 
-A lo-fi tangent synth by Fintonlabs. VST3, AU and standalone, macOS universal (Apple silicon and Intel).
+A lo-fi tangent synth by Fintonlabs. VST3, AU, CLAP and a standalone app on macOS; VST3 and CLAP on Windows. The Mac builds are universal (Apple silicon and Intel).
 
 Dark Creatures plays the usual sound of its patch (the "body") and, next to it, the sound of what each knob does to that patch (the "tangents"). The tangents are thin, nasal and a little unstable, which is why it suits lo-fi.
 
 ![Dark Creatures, dusk theme](docs/dark-creatures-dusk.png)
 
-## Download a build
+## Quick start
 
-Every push to `main` is built on GitHub's macOS machines. To get one without compiling anything:
+1. Install it with [Audio by Fintonlabs](https://github.com/justynroberts/audio-by-fintonlabs/releases/latest) (Mac and Windows), or take the disk image from this repo's releases. Then quit and reopen your music software so it sees the plug-in.
+2. Put Dark Creatures on a MIDI or instrument track.
+3. It opens on the Init patch. Click the patch name in the header, choose Keys, then Dust Keys. The arrows either side of the name step through the patches one at a time.
+4. Play a few notes or hold a chord. The scope under the header draws the normal sound (BODY) and, in amber, the sound of the knobs (TANGENTS).
+5. Turn BODY down and an amber knob in the TANGENT group up, starting with T CUTOFF. The tone gets thinner and more lo-fi the further you go.
+6. In ROAM, raise AMOUNT and hold a chord: the tangents now drift by themselves. RATE sets how fast.
+7. Each effect in the lower part of the panel is switched on and off by clicking its name (DRIVE, CRUSH, DELAY, REVERB and the rest). The knobs of an effect that is off are dimmed.
+8. Double-click any knob to put it back to its default. If a patch from the Soundscapes group seems to do nothing, hold a chord and give it ten seconds: those are slow.
 
-- **Latest build:** open the [Actions tab](https://github.com/justynroberts/dark-creatures/actions/workflows/build.yml), pick the newest green run, and download `DarkCreatures-macOS` from its Artifacts section (you need to be signed in to GitHub).
-- **Releases:** pushing a tag such as `v0.6.1` attaches the same zip to a [release](https://github.com/justynroberts/dark-creatures/releases), which anyone can download.
+The rest of this README covers each tangent, the four-operator mode, the effects and MIDI control.
 
-The zip holds the VST3, the Audio Unit, the standalone app and `INSTALL-macOS.txt`. The builds are not signed with an Apple Developer ID, so macOS quarantines them; the install note has the one command that clears it.
+## Download
+
+The easiest way is [Audio by Fintonlabs](https://github.com/justynroberts/audio-by-fintonlabs), which installs it on Mac and Windows and keeps it
+up to date. For a Mac there is also a signed disk image under [Releases](https://github.com/justynroberts/dark-creatures/releases/latest).
 
 ## Build
 
@@ -144,7 +153,7 @@ Panel direction: a tape four-track at dusk. Indigo panel, one amber accent reser
 
 ## Licences
 
-- Dark Creatures source: yours.
+- Dark Creatures' own code is under the MIT licence (`LICENSE`).
 - JUCE 8 is dual-licensed: AGPLv3 (your source must be open too), or the JUCE licence, whose free Starter tier has a revenue and funding limit. Read the current EULA at juce.com before distributing builds.
 - Giving a Mac build to other people also needs an Apple Developer ID signature and notarisation, or macOS will block it.
 - Barlow Condensed: SIL Open Font License 1.1 (`assets/BarlowCondensed-OFL.txt`).
