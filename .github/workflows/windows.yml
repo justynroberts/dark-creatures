@@ -42,6 +42,9 @@ jobs:
           if (-not $vst) { throw "no VST3" }
           New-Item -ItemType Directory stage | Out-Null
           Copy-Item $vst.FullName stage -Recurse
+          $clap = Get-ChildItem build -Recurse -File -Filter "Dark Creatures.clap" | Select-Object -First 1
+          if (-not $clap) { throw "the CLAP is missing" }
+          Copy-Item $clap.FullName stage
 
       - name: Tests
         run: |
@@ -69,7 +72,7 @@ jobs:
 
       - name: Package
         run: |
-          & "$env:SystemRoot\System32\tar.exe" -a -c -f "Dark-Creatures-$env:VERSION-windows.zip" -C stage "Dark Creatures.vst3"
+          & "$env:SystemRoot\System32\tar.exe" -a -c -f "Dark-Creatures-$env:VERSION-windows.zip" -C stage "Dark Creatures.vst3" "Dark Creatures.clap"
           if ($LASTEXITCODE -ne 0) { throw "tar failed" }
 
       - uses: actions/upload-artifact@v4
